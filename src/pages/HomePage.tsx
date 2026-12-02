@@ -41,10 +41,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
         {/* Main Heading */}
         <h1 className="relative text-5xl sm:text-6xl md:text-8xl font-black tracking-tight mb-4">
           <span className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 bg-clip-text text-transparent">
-            Coastal Karnataka
+            Travel Coastal
           </span>
           <br />
-          <span className="text-gray-900">Travel Like a</span>
+          <span className="text-gray-900">Karnataka Like a</span>
           <span className="bg-gradient-to-r from-orange-600 to-amber-500 bg-clip-text text-transparent">
             {' '}Local
           </span>
