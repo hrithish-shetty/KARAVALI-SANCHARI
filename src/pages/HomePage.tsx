@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { GlassCard, Badge, SectionHeader } from '../components/UI';
 import { useCities, useExperiences } from '../hooks/useData';
 import { openGoogleMaps } from '../lib/utils';
@@ -8,11 +7,6 @@ interface HomePageProps {
 }
 
 export function HomePage({ onNavigate }: HomePageProps) {
-  const [searchDest, setSearchDest] = useState('');
-  const [searchInterest, setSearchInterest] = useState('');
-  const [activeInterest, setActiveInterest] = useState('All');
-  const interests = ['All', 'Food', 'Culture', 'Spiritual', 'Beaches', 'Heritage'];
-
   const { cities, loading: citiesLoading } = useCities();
   const { experiences, loading: expLoading } = useExperiences();
 
@@ -37,7 +31,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
   return (
     <div className="space-y-20">
       {/* Hero Section */}
-      <div className="relative min-h-[85vh] flex flex-col items-center justify-center text-center px-4 overflow-hidden">
+      <div className="relative min-h-[60vh] py-16 flex flex-col items-center justify-center text-center px-4 overflow-hidden">
         {/* Status Badge */}
         <div className="relative mb-6 inline-flex items-center gap-2 bg-white/90 border border-orange-200 shadow-sm rounded-full px-4 py-1.5 text-sm text-orange-700 font-medium">
           <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse" />
@@ -57,59 +51,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </h1>
 
         {/* Subtitle */}
-        <p className="relative text-gray-600 text-lg md:text-xl max-w-2xl mx-auto mb-10 leading-relaxed">
+        <p className="relative text-gray-600 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed">
           Karavali Sanchari connects you with authentic coastal experiences, AI-crafted itineraries, and a
           community of explorers navigating Mangalore, Udupi, and beyond.
         </p>
-
-        {/* Search Box */}
-        <div className="relative w-full max-w-2xl">
-          <GlassCard className="p-2" hover={false}>
-            <div className="flex flex-col md:flex-row gap-2">
-              <div className="flex-1 flex items-center gap-3 bg-orange-50/80 border border-orange-200/70 rounded-xl px-4 py-3">
-                <span className="text-orange-500">📍</span>
-                <input
-                  className="bg-transparent text-gray-900 placeholder-gray-400 outline-none w-full text-sm"
-                  placeholder="Where to? Mangalore, Moodbidri..."
-                  value={searchDest}
-                  onChange={(e) => setSearchDest(e.target.value)}
-                />
-              </div>
-              <div className="flex-1 flex items-center gap-3 bg-orange-50/80 border border-orange-200/70 rounded-xl px-4 py-3">
-                <span className="text-orange-500">✨</span>
-                <input
-                  className="bg-transparent text-gray-900 placeholder-gray-400 outline-none w-full text-sm"
-                  placeholder="Interests: Food, Beaches..."
-                  value={searchInterest}
-                  onChange={(e) => setSearchInterest(e.target.value)}
-                />
-              </div>
-              <button
-                onClick={() => onNavigate('explore')}
-                className="bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200 text-sm whitespace-nowrap shadow-sm"
-              >
-                Explore →
-              </button>
-            </div>
-          </GlassCard>
-        </div>
-
-        {/* Interest Tags */}
-        <div className="relative flex flex-wrap justify-center gap-2 mt-6">
-          {interests.map((i) => (
-            <button
-              key={i}
-              onClick={() => setActiveInterest(i)}
-              className={`px-4 py-1.5 rounded-full text-sm transition-all duration-200 border ${
-                activeInterest === i
-                  ? 'bg-orange-600 border-orange-600 text-white shadow-sm'
-                  : 'bg-white/90 border-orange-200 text-gray-700 hover:bg-orange-50'
-              }`}
-            >
-              {i === 'Food' ? '🍛' : i === 'Culture' ? '🎭' : i === 'Spiritual' ? '🛕' : i === 'Beaches' ? '🌊' : i === 'Heritage' ? '🏛️' : ''} {i}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Featured Destinations */}
