@@ -7,7 +7,7 @@ import { exploreData } from '../data/exploreData';
 
 // CHANGE THIS VALUE TO TEST BOTH VERSIONS
 const IMAGE_SOURCE: 'local' | 'online' = 'local';
-const tabs = ['Nature', 'Culture', 'History'] as const;
+const tabs = ['Nature', 'History'] as const;
 
 export function ExplorePage() {
   const [activeCity, setActiveCity] = useState('All');
