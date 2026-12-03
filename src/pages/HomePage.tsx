@@ -155,9 +155,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <div className="flex items-center gap-2 mt-2">
                     <Badge color="emerald">{exp.category}</Badge>
                     {exp.duration && <span className="text-gray-500 text-xs">{exp.duration}</span>}
-                    {exp.price && (
-                      <span className="text-orange-600 text-xs font-bold ml-auto">{exp.price}</span>
-                    )}
                   </div>
                 </div>
                 <div className="mt-3 text-xs text-orange-600 font-medium opacity-0 group-hover:opacity-100 transition">
