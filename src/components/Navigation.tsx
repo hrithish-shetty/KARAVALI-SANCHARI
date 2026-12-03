@@ -15,7 +15,7 @@ const NAV_ITEMS = [
   { id: 'food', label: 'Food & Life', icon: '🍽️' },
   { id: 'transport', label: 'Transport', icon: '🛺' },
   { id: 'dashboard', label: 'Dashboard', icon: '🌦️' },
-  { id: 'ai', label: 'Anmol AI', icon: '🤖' },
+  { id: 'ai', label: 'Namma Javanye AI', icon: '🤖' },
   { id: 'social', label: 'Social', icon: '👥' },
   { id: 'student', label: 'Student', icon: '🎓' },
   { id: 'safety', label: 'Safety', icon: '🛡️' },

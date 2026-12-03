@@ -38,7 +38,14 @@ export function useExperiences(cityId?: string) {
         }
         const { data, error } = await query;
         if (error) throw error;
-        setExperiences(data || []);
+        const normalized = (data || []).map((exp) => ({
+          ...exp,
+          title:
+            exp.title === 'Pili Vesha (Tiger Dance) Workshop'
+              ? 'Pili Vesha (Tiger Dance)'
+              : exp.title,
+        }));
+        setExperiences(normalized);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load experiences');
       } finally {

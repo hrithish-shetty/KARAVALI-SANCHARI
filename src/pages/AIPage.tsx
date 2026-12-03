@@ -7,7 +7,7 @@ export function AIPage() {
   const [messages, setMessages] = useState([
     {
       role: 'ai',
-      text: "Hey! I'm Anmol — your personal Tulunadu travel companion. Tell me where you want to go and I'll craft the perfect itinerary. Try: *Plan a day trip to Karkala* or *Best seafood in Mangalore*",
+      text: "Hey! I'm Namma Javanye — your personal Tulunadu travel companion. Tell me where you want to go and I'll craft the perfect itinerary. Try: *Plan a day trip to Karkala* or *Best seafood in Mangalore*",
     },
   ]);
   const [input, setInput] = useState('');
@@ -52,7 +52,7 @@ export function AIPage() {
   return (
     <div className="space-y-8 px-4 md:px-8">
       <SectionHeader
-        title="Anmol AI Planner"
+        title="Namma Javanye AI Planner"
         subtitle="Powered by Karavali Sanchari Intelligence"
         accent="from-orange-600 to-amber-500"
       />
@@ -67,7 +67,7 @@ export function AIPage() {
                 🤖
               </div>
               <div>
-                <div className="text-gray-900 font-semibold text-sm">Anmol AI</div>
+                <div className="text-gray-900 font-semibold text-sm">Namma Javanye AI</div>
                 <div className="text-emerald-600 text-xs flex items-center gap-1">
                   <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full inline-block" /> Online
                 </div>
@@ -145,7 +145,7 @@ export function AIPage() {
             <GlassCard hover={false} className="p-4 text-center text-gray-500">
               <div className="text-2xl mb-2">📭</div>
               <div className="text-sm">No saved trips yet</div>
-              <div className="text-xs mt-1">Chat with Anmol AI to create an itinerary</div>
+              <div className="text-xs mt-1">Chat with Namma Javanye AI to create an itinerary</div>
             </GlassCard>
           ) : (
             trips.map((trip) => (

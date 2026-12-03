@@ -24,6 +24,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
     'Krishna Mutt Darshan': '/images/explore/krishna-mutt.jpg',
     'Saavira Kambada Basadi Walk': '/images/explore/saavira-kambada.jpg',
     'Gomateshwara Hill Climb': '/images/explore/gomateshwara.jpg',
+    'Pili Vesha (Tiger Dance)': '/images/explore/pili-vesha.jpg',
     'Pili Vesha (Tiger Dance) Workshop': '/images/explore/pili-vesha.jpg',
     'Malpe to St. Marys Island Ferry': '/images/explore/malpe-island.jpg',
   };

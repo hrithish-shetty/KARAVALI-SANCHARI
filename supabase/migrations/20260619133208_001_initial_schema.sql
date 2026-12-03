@@ -196,7 +196,7 @@ INSERT INTO experiences (city_id, title, category, rating, reviews_count, price,
 ((SELECT id FROM cities WHERE name = 'Udupi'), 'Krishna Mutt Darshan', 'Spiritual', 4.9, 507, 'Free', '1.5h', '🪔', 'Visit the famous Krishna Temple and experience the spiritual atmosphere', 13.3410, 74.7551, 'https://www.google.com/maps/place/Udupi+Krishna+Temple'),
 ((SELECT id FROM cities WHERE name = 'Moodbidri'), 'Saavira Kambada Basadi Walk', 'History', 4.7, 228, '₹50', '2h', '🏛️', 'Explore the thousand-pillared Jain temple with intricate carvings', 13.0982, 74.9936, 'https://www.google.com/maps/place/Saavira+Kambada+Basadi'),
 ((SELECT id FROM cities WHERE name = 'Karkala'), 'Gomateshwara Hill Climb', 'Nature', 4.9, 189, 'Free', '1.5h', '⛰️', 'Climb to see the 42-foot monolithic Bahubali statue', 13.2096, 74.9836, 'https://www.google.com/maps/place/Gomateshwara+Statue'),
-((SELECT id FROM cities WHERE name = 'Mangalore'), 'Pili Vesha (Tiger Dance) Workshop', 'Culture', 4.8, 145, '₹500', '3h', '🐅', 'Learn the traditional Tiger Dance performed during Dasara', 12.9141, 74.8560, 'https://www.google.com/maps/place/Mangalore'),
+((SELECT id FROM cities WHERE name = 'Mangalore'), 'Pili Vesha (Tiger Dance)', 'Culture', 4.8, 145, '₹500', '3h', '🐅', 'Learn the traditional Tiger Dance performed during Dasara', 12.9141, 74.8560, 'https://www.google.com/maps/place/Mangalore'),
 ((SELECT id FROM cities WHERE name = 'Udupi'), 'Malpe to St. Marys Island Ferry', 'Adventure', 4.6, 421, '₹400', '4h', '⛴️', 'Take a boat ride to the stunning basalt rock formations', 13.3556, 74.7133, 'https://www.google.com/maps/place/St+Marys+Island');
 
 -- Insert restaurants
