@@ -1,21 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { GlassCard, SectionHeader } from '../components/UI';
 import { useSavedTrips } from '../hooks/useData';
-import { generateAIResponse } from '../lib/utils';
-import { detectCity, detectDays } from '../lib/aiPlanner';
+import { askNammaAI } from '../lib/utils';
+import { detectCity, detectDays, type AIChatMessage } from '../lib/aiPlanner';
 
-interface ChatMessage {
-  role: 'ai' | 'user';
-  text: string;
-}
-
-const INITIAL_MESSAGE: ChatMessage = {
+const INITIAL_MESSAGE: AIChatMessage = {
   role: 'ai',
   text: "Hey! I'm Namma AI — your personal Tulunadu travel companion. Tell me where you want to go and I'll craft the perfect itinerary. Try: \"Plan a day trip to Karkala\" or \"Best seafood in Mangalore\".",
 };
 
 export function AIPage() {
-  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
+  const [messages, setMessages] = useState<AIChatMessage[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -23,21 +18,25 @@ export function AIPage() {
   const { trips, createTrip } = useSavedTrips();
   const chatRef = useRef<HTMLDivElement>(null);
 
-  const sendMessage = (overrideText?: string) => {
+  const sendMessage = async (overrideText?: string) => {
     const query = (overrideText ?? input).trim();
     if (!query || loading) return;
 
-    setMessages((prev) => [...prev, { role: 'user', text: query }]);
+    const nextMessages: AIChatMessage[] = [...messages, { role: 'user', text: query }];
+    setMessages(nextMessages);
     if (!overrideText) {
       setInput('');
     }
     setLoading(true);
 
-    setTimeout(() => {
-      const response = generateAIResponse(query);
+    try {
+      // Exclude the static greeting so backend receives real conversation turns
+      const conversationTurns = nextMessages.slice(1);
+      const response = await askNammaAI(conversationTurns);
       setMessages((prev) => [...prev, { role: 'ai', text: response }]);
+    } finally {
       setLoading(false);
-    }, 450);
+    }
   };
 
   useEffect(() => {

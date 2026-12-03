@@ -463,3 +463,31 @@ export function generateAIResponse(input: string): string {
   const cityNames = FALLBACK_CITIES.map((c) => c.name).join(', ');
   return `I only have travel data for Coastal Karnataka (${cityNames}) and cannot answer that question directly.`;
 }
+
+export interface AIChatMessage {
+  role: 'ai' | 'user';
+  text: string;
+}
+
+export async function askNammaAI(messages: AIChatMessage[]): Promise<string> {
+  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
+
+  try {
+    const response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages }),
+    });
+
+    if (response.ok) {
+      const data = (await response.json()) as { reply?: string };
+      if (data?.reply && data.reply.trim().length > 0) {
+        return data.reply.trim();
+      }
+    }
+  } catch (err) {
+    console.warn('Backend AI request failed, using local fallback:', err);
+  }
+
+  return generateAIResponse(lastUserMsg);
+}

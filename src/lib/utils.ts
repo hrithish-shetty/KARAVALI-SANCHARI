@@ -98,4 +98,4 @@ export function getTimeAgo(dateString: string): string {
   return date.toLocaleDateString();
 }
 
-export { generateAIResponse } from './aiPlanner';
+export { generateAIResponse, askNammaAI } from './aiPlanner';
