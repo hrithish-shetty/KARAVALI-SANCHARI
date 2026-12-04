@@ -2,14 +2,30 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { User, Session } from '@supabase/supabase-js';
 
+export type OtpProvider = 'email-api' | 'supabase';
+
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
+  isResettingPassword: boolean;
+  setResettingPassword: (val: boolean) => void;
   signUp: (email: string, password: string, displayName?: string) => Promise<{ error: Error | null; hasSession?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
-  resetPassword: (email: string, newPassword?: string) => Promise<{ error: Error | null }>;
+  sendResetOtp: (email: string) => Promise<{ error: Error | null; otpToken?: string; provider?: OtpProvider }>;
+  verifyResetOtp: (params: {
+    email: string;
+    otp: string;
+    otpToken?: string;
+    provider: OtpProvider;
+  }) => Promise<{ error: Error | null; verifiedToken?: string }>;
+  completePasswordReset: (params: {
+    email: string;
+    newPassword: string;
+    verifiedToken?: string;
+    provider: OtpProvider;
+  }) => Promise<{ error: Error | null }>;
 }
 
 interface LocalAccount {
@@ -38,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isResettingPassword, setResettingPassword] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -105,7 +122,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (!error && data.user) {
-      // Create user profile
       await supabase.from('user_profiles').insert([
         {
           id: data.user.id,
@@ -149,25 +165,144 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
   };
 
-  const resetPassword = async (email: string, newPassword?: string) => {
+  const sendResetOtp = async (email: string) => {
     const cleanEmail = email.trim().toLowerCase();
 
-    if (!isSupabaseConfigured) {
-      if (!newPassword || newPassword.length < 6) {
-        return { error: new Error('New password must be at least 6 characters.') };
+    try {
+      const res = await fetch('/api/reset-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send', email: cleanEmail }),
+      });
+
+      const data = (await res.json()) as { otpToken?: string; error?: string };
+      if (res.ok && data.otpToken) {
+        return { error: null, otpToken: data.otpToken, provider: 'email-api' as const };
       }
-      const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
-      const idx = accounts.findIndex((a) => a.email === cleanEmail);
-      if (idx === -1) {
-        return { error: new Error('No account found with this email. Please sign up first.') };
+
+      if (res.status !== 503) {
+        return { error: new Error(data.error || 'Failed to send OTP email.') };
       }
-      accounts[idx] = { ...accounts[idx], password: newPassword };
-      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+    } catch {
+      if (!isSupabaseConfigured) {
+        return { error: new Error('Unable to reach OTP email service.') };
+      }
+    }
+
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: { shouldCreateUser: false },
+      });
+      if (error) {
+        return { error };
+      }
+      return { error: null, provider: 'supabase' as const };
+    }
+
+    return {
+      error: new Error(
+        'Email OTP service is not configured. Add RESEND_API_KEY (or BREVO_API_KEY) in Vercel Environment Variables to send OTP emails.'
+      ),
+    };
+  };
+
+  const verifyResetOtp = async ({
+    email,
+    otp,
+    otpToken,
+    provider,
+  }: {
+    email: string;
+    otp: string;
+    otpToken?: string;
+    provider: OtpProvider;
+  }) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = otp.trim();
+
+    if (provider === 'supabase') {
+      setResettingPassword(true);
+      const { error } = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanOtp,
+        type: 'email',
+      });
+      if (error) {
+        setResettingPassword(false);
+      }
+      return { error };
+    }
+
+    const res = await fetch('/api/reset-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', email: cleanEmail, otp: cleanOtp, otpToken }),
+    });
+
+    const data = (await res.json()) as { verifiedToken?: string; error?: string };
+    if (!res.ok || !data.verifiedToken) {
+      return { error: new Error(data.error || 'Invalid or expired OTP.') };
+    }
+
+    return { error: null, verifiedToken: data.verifiedToken };
+  };
+
+  const completePasswordReset = async ({
+    email,
+    newPassword,
+    verifiedToken,
+    provider,
+  }: {
+    email: string;
+    newPassword: string;
+    verifiedToken?: string;
+    provider: OtpProvider;
+  }) => {
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (provider === 'supabase') {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        return { error };
+      }
+      await supabase.auth.signOut();
+      setResettingPassword(false);
       return { error: null };
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
-    return { error };
+    const res = await fetch('/api/reset-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'reset',
+        email: cleanEmail,
+        newPassword,
+        verifiedToken,
+      }),
+    });
+
+    const data = (await res.json()) as { updatedCloud?: boolean; error?: string };
+    if (!res.ok) {
+      return { error: new Error(data.error || 'Failed to reset password.') };
+    }
+
+    if (!isSupabaseConfigured || !data.updatedCloud) {
+      const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+      const idx = accounts.findIndex((a) => a.email === cleanEmail);
+      if (idx === -1) {
+        accounts.push({
+          email: cleanEmail,
+          password: newPassword,
+          displayName: cleanEmail.split('@')[0],
+        });
+      } else {
+        accounts[idx] = { ...accounts[idx], password: newPassword };
+      }
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+    }
+
+    return { error: null };
   };
 
   return (
@@ -176,10 +311,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         session,
         loading,
+        isResettingPassword,
+        setResettingPassword,
         signUp,
         signIn,
         signOut,
-        resetPassword,
+        sendResetOtp,
+        verifyResetOtp,
+        completePasswordReset,
       }}
     >
       {children}

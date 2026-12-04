@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { GlassCard } from '../components/UI';
-import { useAuth } from '../hooks/useAuth';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { useAuth, type OtpProvider } from '../hooks/useAuth';
 
 type AuthMode = 'login' | 'signup' | 'reset';
+type ResetStep = 'email' | 'otp' | 'newPassword';
 
 interface AuthPageProps {
   onSuccess: () => void;
@@ -11,15 +11,69 @@ interface AuthPageProps {
 
 export function AuthPage({ onSuccess }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>('login');
+  const [resetStep, setResetStep] = useState<ResetStep>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpToken, setOtpToken] = useState<string | undefined>(undefined);
+  const [verifiedToken, setVerifiedToken] = useState<string | undefined>(undefined);
+  const [otpProvider, setOtpProvider] = useState<OtpProvider>('email-api');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const { signIn, signUp, resetPassword } = useAuth();
+  const {
+    signIn,
+    signUp,
+    signOut,
+    sendResetOtp,
+    verifyResetOtp,
+    completePasswordReset,
+    setResettingPassword,
+  } = useAuth();
+
+  const resetFormState = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setResetStep('email');
+    setError(null);
+    setMessage(null);
+    setPassword('');
+    setConfirmPassword('');
+    setOtp('');
+    setOtpToken(undefined);
+    setVerifiedToken(undefined);
+  };
+
+  const handleBackToSignIn = async () => {
+    if (resetStep === 'newPassword' && otpProvider === 'supabase') {
+      await signOut();
+    }
+    setResettingPassword(false);
+    resetFormState('login');
+  };
+
+  const handleSendOtp = async () => {
+    setError(null);
+    setMessage(null);
+    setLoading(true);
+    try {
+      const res = await sendResetOtp(email);
+      if (res.error) {
+        setError(res.error.message);
+      } else {
+        setOtpToken(res.otpToken);
+        setOtpProvider(res.provider || 'email-api');
+        setResetStep('otp');
+        setOtp('');
+        setMessage(`A 6-digit OTP has been sent to ${email.trim().toLowerCase()}.`);
+      }
+    } catch {
+      setError('Failed to send OTP. Please try again.');
+    }
+    setLoading(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,7 +109,34 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           setMessage('Account created! Please check your email to verify your account, then sign in.');
         }
       } else if (mode === 'reset') {
-        if (!isSupabaseConfigured) {
+        if (resetStep === 'email') {
+          setLoading(false);
+          await handleSendOtp();
+          return;
+        }
+
+        if (resetStep === 'otp') {
+          if (!/^\d{6}$/.test(otp.trim())) {
+            setError('Please enter the 6-digit OTP sent to your email.');
+            setLoading(false);
+            return;
+          }
+          const res = await verifyResetOtp({
+            email,
+            otp,
+            otpToken,
+            provider: otpProvider,
+          });
+          if (res.error) {
+            setError(res.error.message);
+          } else {
+            setVerifiedToken(res.verifiedToken);
+            setResetStep('newPassword');
+            setPassword('');
+            setConfirmPassword('');
+            setMessage('OTP verified! Enter your new password below.');
+          }
+        } else if (resetStep === 'newPassword') {
           if (password !== confirmPassword) {
             setError('Passwords do not match');
             setLoading(false);
@@ -66,24 +147,21 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             setLoading(false);
             return;
           }
-          const { error } = await resetPassword(email, password);
+          const { error } = await completePasswordReset({
+            email,
+            newPassword: password,
+            verifiedToken,
+            provider: otpProvider,
+          });
           if (error) {
             setError(error.message);
           } else {
-            setPassword('');
-            setConfirmPassword('');
-            setMessage('Password updated! You can now sign in with your new password.');
-          }
-        } else {
-          const { error } = await resetPassword(email);
-          if (error) {
-            setError(error.message);
-          } else {
-            setMessage('Password reset email sent! Check your inbox.');
+            resetFormState('login');
+            setMessage('Password reset successfully! Please sign in with your new password.');
           }
         }
       }
-    } catch (err) {
+    } catch {
       setError('An unexpected error occurred');
     }
 
@@ -95,7 +173,10 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
       {/* Background Effects */}
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-orange-400/15 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-amber-300/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+        <div
+          className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-amber-300/20 rounded-full blur-3xl animate-pulse"
+          style={{ animationDelay: '1s' }}
+        />
       </div>
 
       {/* Logo */}
@@ -115,11 +196,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           <div className="grid grid-cols-2 gap-1 bg-orange-50 border border-orange-200 rounded-xl p-1 mb-6">
             <button
               type="button"
-              onClick={() => {
-                setMode('login');
-                setError(null);
-                setMessage(null);
-              }}
+              onClick={() => resetFormState('login')}
               className={`py-2 rounded-lg text-sm font-semibold transition ${
                 mode === 'login'
                   ? 'bg-orange-600 text-white shadow-sm'
@@ -130,11 +207,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode('signup');
-                setError(null);
-                setMessage(null);
-              }}
+              onClick={() => resetFormState('signup')}
               className={`py-2 rounded-lg text-sm font-semibold transition ${
                 mode === 'signup'
                   ? 'bg-orange-600 text-white shadow-sm'
@@ -146,11 +219,21 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           </div>
         )}
 
-        <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">
+        <h2 className="text-2xl font-bold text-gray-900 mb-2 text-center">
           {mode === 'login' && 'Welcome Back'}
           {mode === 'signup' && 'Create Account'}
           {mode === 'reset' && 'Reset Password'}
         </h2>
+
+        {mode === 'reset' && (
+          <p className="text-xs text-gray-500 text-center mb-6">
+            {resetStep === 'email' && 'Step 1 of 3: Enter your email to receive a 6-digit OTP'}
+            {resetStep === 'otp' && 'Step 2 of 3: Enter the 6-digit OTP sent to your email'}
+            {resetStep === 'newPassword' && 'Step 3 of 3: Set your new password'}
+          </p>
+        )}
+
+        {mode !== 'reset' && <div className="mb-4" />}
 
         {/* Error Message */}
         {error && (
@@ -181,19 +264,60 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             </div>
           )}
 
-          <div>
-            <label className="block text-gray-600 text-xs mb-1.5 font-medium">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-orange-50/60 border border-orange-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 outline-none text-sm focus:border-orange-500 transition"
-              placeholder="you@example.com"
-              required
-            />
-          </div>
+          {(mode !== 'reset' || resetStep === 'email') && (
+            <div>
+              <label className="block text-gray-600 text-xs mb-1.5 font-medium">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-orange-50/60 border border-orange-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 outline-none text-sm focus:border-orange-500 transition"
+                placeholder="you@example.com"
+                required
+              />
+            </div>
+          )}
 
-          {(mode !== 'reset' || !isSupabaseConfigured) && (
+          {mode === 'reset' && resetStep === 'otp' && (
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-gray-600 text-xs font-medium">6-Digit OTP</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetStep('email');
+                    setError(null);
+                    setMessage(null);
+                  }}
+                  className="text-xs text-orange-600 hover:underline"
+                >
+                  Change email
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full bg-orange-50/60 border border-orange-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 outline-none text-center tracking-[0.4em] font-bold text-lg focus:border-orange-500 transition"
+                placeholder="••••••"
+                required
+              />
+              <div className="mt-2 text-right">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleSendOtp}
+                  className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:opacity-50"
+                >
+                  Resend OTP
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(mode !== 'reset' || resetStep === 'newPassword') && (
             <div>
               <label className="block text-gray-600 text-xs mb-1.5 font-medium">
                 {mode === 'reset' ? 'New Password' : 'Password'}
@@ -210,7 +334,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             </div>
           )}
 
-          {(mode === 'signup' || (mode === 'reset' && !isSupabaseConfigured)) && (
+          {(mode === 'signup' || (mode === 'reset' && resetStep === 'newPassword')) && (
             <div>
               <label className="block text-gray-600 text-xs mb-1.5 font-medium">
                 {mode === 'reset' ? 'Confirm New Password' : 'Confirm Password'}
@@ -235,13 +359,19 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             {loading ? (
               <span className="flex items-center justify-center gap-2">
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                {mode === 'login' ? 'Signing in...' : mode === 'signup' ? 'Creating account...' : 'Updating...'}
+                {mode === 'login' && 'Signing in...'}
+                {mode === 'signup' && 'Creating account...'}
+                {mode === 'reset' && resetStep === 'email' && 'Sending OTP...'}
+                {mode === 'reset' && resetStep === 'otp' && 'Verifying OTP...'}
+                {mode === 'reset' && resetStep === 'newPassword' && 'Updating Password...'}
               </span>
             ) : (
               <>
                 {mode === 'login' && 'Sign In'}
                 {mode === 'signup' && 'Create Account'}
-                {mode === 'reset' && (isSupabaseConfigured ? 'Send Reset Link' : 'Reset Password')}
+                {mode === 'reset' && resetStep === 'email' && 'Send OTP'}
+                {mode === 'reset' && resetStep === 'otp' && 'Verify OTP'}
+                {mode === 'reset' && resetStep === 'newPassword' && 'Reset Password'}
               </>
             )}
           </button>
@@ -253,13 +383,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             <>
               <button
                 type="button"
-                onClick={() => {
-                  setMode('reset');
-                  setError(null);
-                  setMessage(null);
-                  setPassword('');
-                  setConfirmPassword('');
-                }}
+                onClick={() => resetFormState('reset')}
                 className="text-gray-600 text-sm hover:text-orange-600 transition"
               >
                 Forgot password?
@@ -268,11 +392,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
                 Don't have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('signup');
-                    setError(null);
-                    setMessage(null);
-                  }}
+                  onClick={() => resetFormState('signup')}
                   className="text-orange-600 hover:text-orange-700 font-medium"
                 >
                   Sign up
@@ -286,11 +406,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
               Already have an account?{' '}
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                  setMessage(null);
-                }}
+                onClick={() => resetFormState('login')}
                 className="text-orange-600 hover:text-orange-700 font-medium"
               >
                 Sign in
@@ -301,13 +417,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           {mode === 'reset' && (
             <button
               type="button"
-              onClick={() => {
-                setMode('login');
-                setError(null);
-                setMessage(null);
-                setPassword('');
-                setConfirmPassword('');
-              }}
+              onClick={handleBackToSignIn}
               className="text-gray-600 text-sm hover:text-orange-600 transition"
             >
               Back to sign in

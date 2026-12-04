@@ -16,7 +16,7 @@ import { MapPage } from './pages/MapPage';
 import { AuthPage } from './pages/AuthPage';
 
 function AppContent() {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading, isResettingPassword, signOut } = useAuth();
   const [activePage, setActivePage] = useState('home');
   const [showAuth, setShowAuth] = useState(false);
 
@@ -31,7 +31,7 @@ function AppContent() {
     );
   }
 
-  if (!user) {
+  if (!user || isResettingPassword) {
     return <AuthPage onSuccess={() => setShowAuth(false)} />;
   }
 
