@@ -6,10 +6,30 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, displayName?: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, displayName?: string) => Promise<{ error: Error | null; hasSession?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: Error | null }>;
+}
+
+interface LocalAccount {
+  email: string;
+  password: string;
+  displayName: string;
+}
+
+const LOCAL_USERS_KEY = 'karavali_local_users';
+const LOCAL_SESSION_KEY = 'karavali_local_session';
+
+function buildLocalUser(email: string, displayName: string): User {
+  return {
+    id: `local-${btoa(email).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`,
+    app_metadata: {},
+    user_metadata: { display_name: displayName },
+    aud: 'authenticated',
+    created_at: new Date().toISOString(),
+    email,
+  } as User;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -21,6 +41,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
+      try {
+        const saved = localStorage.getItem(LOCAL_SESSION_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as { email: string; displayName: string };
+          setUser(buildLocalUser(parsed.email, parsed.displayName));
+        }
+      } catch {
+        // Ignore invalid local session
+      }
       setLoading(false);
       return;
     }
@@ -50,12 +79,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = async (email: string, password: string, displayName?: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const name = (displayName || cleanEmail.split('@')[0]).trim();
+
+    if (!isSupabaseConfigured) {
+      const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+      if (accounts.some((a) => a.email === cleanEmail)) {
+        return { error: new Error('An account with this email already exists.') };
+      }
+      accounts.push({ email: cleanEmail, password, displayName: name });
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify({ email: cleanEmail, displayName: name }));
+      setUser(buildLocalUser(cleanEmail, name));
+      return { error: null, hasSession: true };
+    }
+
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: cleanEmail,
       password,
       options: {
         data: {
-          display_name: displayName || email.split('@')[0],
+          display_name: name,
         },
       },
     });
@@ -66,27 +110,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         {
           id: data.user.id,
           email: data.user.email,
-          display_name: displayName || email.split('@')[0],
+          display_name: name,
         },
       ]);
     }
 
-    return { error };
+    return { error, hasSession: Boolean(data.session) };
   };
 
   const signIn = async (email: string, password: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!isSupabaseConfigured) {
+      const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+      const match = accounts.find((a) => a.email === cleanEmail && a.password === password);
+      if (!match) {
+        return { error: new Error('Invalid email or password. Please sign up first if you are new.') };
+      }
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify({ email: match.email, displayName: match.displayName }));
+      setUser(buildLocalUser(match.email, match.displayName));
+      return { error: null };
+    }
+
     const { error } = await supabase.auth.signInWithPassword({
-      email,
+      email: cleanEmail,
       password,
     });
     return { error };
   };
 
   const signOut = async () => {
+    if (!isSupabaseConfigured) {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      setUser(null);
+      setSession(null);
+      return;
+    }
     await supabase.auth.signOut();
   };
 
   const resetPassword = async (email: string) => {
+    if (!isSupabaseConfigured) {
+      return { error: new Error('Password reset via email requires Supabase configuration.') };
+    }
     const { error } = await supabase.auth.resetPasswordForEmail(email);
     return { error };
   };

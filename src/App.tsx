@@ -31,7 +31,7 @@ function AppContent() {
     );
   }
 
-  if (showAuth && !user) {
+  if (!user) {
     return <AuthPage onSuccess={() => setShowAuth(false)} />;
   }
 

@@ -45,11 +45,13 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           setLoading(false);
           return;
         }
-        const { error } = await signUp(email, password, displayName);
+        const { error, hasSession } = await signUp(email, password, displayName);
         if (error) {
           setError(error.message);
+        } else if (hasSession) {
+          onSuccess();
         } else {
-          setMessage('Account created! Please check your email to verify your account.');
+          setMessage('Account created! Please check your email to verify your account, then sign in.');
         }
       } else if (mode === 'reset') {
         const { error } = await resetPassword(email);
@@ -87,6 +89,41 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
 
       {/* Auth Card */}
       <GlassCard hover={false} className="relative w-full max-w-md p-8">
+        {mode !== 'reset' && (
+          <div className="grid grid-cols-2 gap-1 bg-orange-50 border border-orange-200 rounded-xl p-1 mb-6">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+                setMessage(null);
+              }}
+              className={`py-2 rounded-lg text-sm font-semibold transition ${
+                mode === 'login'
+                  ? 'bg-orange-600 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-orange-600'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signup');
+                setError(null);
+                setMessage(null);
+              }}
+              className={`py-2 rounded-lg text-sm font-semibold transition ${
+                mode === 'signup'
+                  ? 'bg-orange-600 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-orange-600'
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
+        )}
+
         <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">
           {mode === 'login' && 'Welcome Back'}
           {mode === 'signup' && 'Create Account'}
