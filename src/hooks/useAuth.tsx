@@ -9,7 +9,7 @@ interface AuthContextType {
   signUp: (email: string, password: string, displayName?: string) => Promise<{ error: Error | null; hasSession?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
-  resetPassword: (email: string) => Promise<{ error: Error | null }>;
+  resetPassword: (email: string, newPassword?: string) => Promise<{ error: Error | null }>;
 }
 
 interface LocalAccount {
@@ -149,11 +149,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
   };
 
-  const resetPassword = async (email: string) => {
+  const resetPassword = async (email: string, newPassword?: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+
     if (!isSupabaseConfigured) {
-      return { error: new Error('Password reset via email requires Supabase configuration.') };
+      if (!newPassword || newPassword.length < 6) {
+        return { error: new Error('New password must be at least 6 characters.') };
+      }
+      const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+      const idx = accounts.findIndex((a) => a.email === cleanEmail);
+      if (idx === -1) {
+        return { error: new Error('No account found with this email. Please sign up first.') };
+      }
+      accounts[idx] = { ...accounts[idx], password: newPassword };
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+      return { error: null };
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
     return { error };
   };
 

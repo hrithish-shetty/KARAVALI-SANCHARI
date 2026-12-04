@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GlassCard } from '../components/UI';
 import { useAuth } from '../hooks/useAuth';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 type AuthMode = 'login' | 'signup' | 'reset';
 
@@ -54,11 +55,32 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           setMessage('Account created! Please check your email to verify your account, then sign in.');
         }
       } else if (mode === 'reset') {
-        const { error } = await resetPassword(email);
-        if (error) {
-          setError(error.message);
+        if (!isSupabaseConfigured) {
+          if (password !== confirmPassword) {
+            setError('Passwords do not match');
+            setLoading(false);
+            return;
+          }
+          if (password.length < 6) {
+            setError('Password must be at least 6 characters');
+            setLoading(false);
+            return;
+          }
+          const { error } = await resetPassword(email, password);
+          if (error) {
+            setError(error.message);
+          } else {
+            setPassword('');
+            setConfirmPassword('');
+            setMessage('Password updated! You can now sign in with your new password.');
+          }
         } else {
-          setMessage('Password reset email sent! Check your inbox.');
+          const { error } = await resetPassword(email);
+          if (error) {
+            setError(error.message);
+          } else {
+            setMessage('Password reset email sent! Check your inbox.');
+          }
         }
       }
     } catch (err) {
@@ -171,9 +193,11 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             />
           </div>
 
-          {mode !== 'reset' && (
+          {(mode !== 'reset' || !isSupabaseConfigured) && (
             <div>
-              <label className="block text-gray-600 text-xs mb-1.5 font-medium">Password</label>
+              <label className="block text-gray-600 text-xs mb-1.5 font-medium">
+                {mode === 'reset' ? 'New Password' : 'Password'}
+              </label>
               <input
                 type="password"
                 value={password}
@@ -186,9 +210,11 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             </div>
           )}
 
-          {mode === 'signup' && (
+          {(mode === 'signup' || (mode === 'reset' && !isSupabaseConfigured)) && (
             <div>
-              <label className="block text-gray-600 text-xs mb-1.5 font-medium">Confirm Password</label>
+              <label className="block text-gray-600 text-xs mb-1.5 font-medium">
+                {mode === 'reset' ? 'Confirm New Password' : 'Confirm Password'}
+              </label>
               <input
                 type="password"
                 value={confirmPassword}
@@ -209,13 +235,13 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             {loading ? (
               <span className="flex items-center justify-center gap-2">
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                {mode === 'login' ? 'Signing in...' : mode === 'signup' ? 'Creating account...' : 'Sending...'}
+                {mode === 'login' ? 'Signing in...' : mode === 'signup' ? 'Creating account...' : 'Updating...'}
               </span>
             ) : (
               <>
                 {mode === 'login' && 'Sign In'}
                 {mode === 'signup' && 'Create Account'}
-                {mode === 'reset' && 'Send Reset Link'}
+                {mode === 'reset' && (isSupabaseConfigured ? 'Send Reset Link' : 'Reset Password')}
               </>
             )}
           </button>
@@ -226,7 +252,14 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
           {mode === 'login' && (
             <>
               <button
-                onClick={() => setMode('reset')}
+                type="button"
+                onClick={() => {
+                  setMode('reset');
+                  setError(null);
+                  setMessage(null);
+                  setPassword('');
+                  setConfirmPassword('');
+                }}
                 className="text-gray-600 text-sm hover:text-orange-600 transition"
               >
                 Forgot password?
@@ -234,7 +267,12 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
               <div className="text-gray-500 text-sm">
                 Don't have an account?{' '}
                 <button
-                  onClick={() => setMode('signup')}
+                  type="button"
+                  onClick={() => {
+                    setMode('signup');
+                    setError(null);
+                    setMessage(null);
+                  }}
                   className="text-orange-600 hover:text-orange-700 font-medium"
                 >
                   Sign up
@@ -247,7 +285,12 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
             <div className="text-gray-500 text-sm">
               Already have an account?{' '}
               <button
-                onClick={() => setMode('login')}
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                  setMessage(null);
+                }}
                 className="text-orange-600 hover:text-orange-700 font-medium"
               >
                 Sign in
@@ -257,7 +300,14 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
 
           {mode === 'reset' && (
             <button
-              onClick={() => setMode('login')}
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+                setMessage(null);
+                setPassword('');
+                setConfirmPassword('');
+              }}
               className="text-gray-600 text-sm hover:text-orange-600 transition"
             >
               Back to sign in
