@@ -64,13 +64,14 @@ async function sendOtpEmail(email, otp) {
     </div>
   `;
 
-  if (process.env.RESEND_API_KEY) {
-    const fromEmail = process.env.OTP_FROM_EMAIL || 'Karavali Sanchari <onboarding@resend.dev>';
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    const fromEmail = process.env.OTP_FROM_EMAIL?.trim() || 'Karavali Sanchari <onboarding@resend.dev>';
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${resendKey}`,
       },
       body: JSON.stringify({
         from: fromEmail,
@@ -84,18 +85,25 @@ async function sendOtpEmail(email, otp) {
     if (!res.ok) {
       const errText = await res.text();
       console.error('Resend error:', res.status, errText);
-      throw new Error('Failed to send OTP email via Resend.');
+      let detail = '';
+      try {
+        detail = JSON.parse(errText)?.message || '';
+      } catch {
+        detail = '';
+      }
+      throw new Error(detail ? `Resend error: ${detail}` : 'Failed to send OTP email via Resend.');
     }
     return true;
   }
 
-  if (process.env.BREVO_API_KEY) {
-    const senderEmail = process.env.OTP_FROM_EMAIL || 'no-reply@karavalisanchari.app';
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    const senderEmail = process.env.OTP_FROM_EMAIL?.trim() || 'no-reply@karavalisanchari.app';
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'api-key': process.env.BREVO_API_KEY,
+        'api-key': brevoKey,
       },
       body: JSON.stringify({
         sender: { name: 'Karavali Sanchari', email: senderEmail },
@@ -109,7 +117,13 @@ async function sendOtpEmail(email, otp) {
     if (!res.ok) {
       const errText = await res.text();
       console.error('Brevo error:', res.status, errText);
-      throw new Error('Failed to send OTP email via Brevo.');
+      let detail = '';
+      try {
+        detail = JSON.parse(errText)?.message || '';
+      } catch {
+        detail = '';
+      }
+      throw new Error(detail ? `Brevo error: ${detail}` : 'Failed to send OTP email via Brevo.');
     }
     return true;
   }
