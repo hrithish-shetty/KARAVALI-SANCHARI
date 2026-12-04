@@ -6,7 +6,7 @@ import { detectCity, detectDays, type AIChatMessage } from '../lib/aiPlanner';
 
 const INITIAL_MESSAGE: AIChatMessage = {
   role: 'ai',
-  text: "Hey! I'm Namma AI — your personal Tulunadu travel companion. Tell me where you want to go and I'll craft the perfect itinerary. Try: \"Plan a day trip to Karkala\" or \"Best seafood in Mangalore\".",
+  text: "Hey! I'm Namma AI — ask me anything! From Coastal Karnataka trips, food, and transport to general knowledge, math, coding, or study help.",
 };
 
 export function AIPage() {
@@ -172,7 +172,7 @@ export function AIPage() {
               <div className="flex gap-2">
                 <input
                   className="flex-1 bg-orange-50/70 border border-orange-200 rounded-xl px-4 py-2.5 text-gray-900 placeholder-gray-400 outline-none text-sm focus:border-orange-500 transition"
-                  placeholder="Ask about any place, food, bus fare, or itinerary..."
+                  placeholder="Ask me any question..."
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && sendMessage()}

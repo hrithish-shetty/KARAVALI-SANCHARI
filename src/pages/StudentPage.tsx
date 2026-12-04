@@ -2,19 +2,50 @@ import { useState } from 'react';
 import { GlassCard, SectionHeader } from '../components/UI';
 import { useStudentDeals } from '../hooks/useData';
 import { openBookingSite } from '../lib/utils';
+import {
+  StudentVerificationPage,
+  type StudentVerificationData,
+} from './StudentVerificationPage';
+
+const STORAGE_KEY = 'karavali_student_verification';
+
+function loadSavedVerification(): StudentVerificationData | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as StudentVerificationData) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function StudentPage() {
-  const [verified, setVerified] = useState(false);
-  const [verifying, setVerifying] = useState(false);
+  const [studentData, setStudentData] = useState<StudentVerificationData | null>(
+    loadSavedVerification
+  );
+  const [showVerificationPage, setShowVerificationPage] = useState(false);
   const { deals, loading } = useStudentDeals();
 
-  const handleVerify = () => {
-    setVerifying(true);
-    setTimeout(() => {
-      setVerified(true);
-      setVerifying(false);
-    }, 1500);
+  const verified = studentData !== null;
+
+  const handleVerified = (data: StudentVerificationData) => {
+    setStudentData(data);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+    setShowVerificationPage(false);
   };
+
+  if (showVerificationPage) {
+    return (
+      <StudentVerificationPage
+        initialData={studentData}
+        onBack={() => setShowVerificationPage(false)}
+        onVerified={handleVerified}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8 px-4 md:px-8">
@@ -32,23 +63,37 @@ export function StudentPage() {
             <div className="flex-1">
               <div className="text-gray-900 font-bold text-lg">Verify Student Status</div>
               <div className="text-gray-600 text-sm">
-                Upload your College ID to unlock exclusive local discounts
+                Complete student verification to unlock exclusive local discounts
               </div>
             </div>
             <button
-              onClick={handleVerify}
-              disabled={verifying}
-              className="bg-gradient-to-r from-orange-500 to-orange-600 text-white px-5 py-2.5 rounded-xl font-semibold text-sm hover:opacity-90 transition shadow-sm disabled:opacity-50"
+              onClick={() => setShowVerificationPage(true)}
+              className="bg-gradient-to-r from-orange-500 to-orange-600 text-white px-5 py-2.5 rounded-xl font-semibold text-sm hover:opacity-90 transition shadow-sm"
             >
-              {verifying ? 'Verifying...' : 'Verify Now'}
+              Verify Now
             </button>
           </div>
         </GlassCard>
       ) : (
         <GlassCard hover={false} className="p-4 border-emerald-300 bg-emerald-50">
-          <div className="flex items-center gap-3">
-            <span className="text-2xl">✅</span>
-            <div className="text-emerald-800 font-semibold">Student verified! All discounts unlocked.</div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">✅</span>
+              <div>
+                <div className="text-emerald-800 font-semibold">
+                  Student verified! All discounts unlocked.
+                </div>
+                <div className="text-emerald-700 text-xs mt-0.5">
+                  {studentData.name} · USN/Reg: {studentData.registerNumber} · {studentData.email}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowVerificationPage(true)}
+              className="text-xs text-emerald-800 underline hover:text-emerald-950 self-start sm:self-center"
+            >
+              Edit Details
+            </button>
           </div>
         </GlassCard>
       )}

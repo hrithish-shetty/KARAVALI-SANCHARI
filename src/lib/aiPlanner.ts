@@ -459,9 +459,150 @@ export function generateAIResponse(input: string): string {
     return `${days >= 2 ? '2-Day' : '1-Day'} Coastal Karnataka Plan:\n• Day 1: Mangalore (Kadri Temple, Panambur Beach) & Moodbidri (Saavira Kambada Basadi)\n• Day 2: Udupi (Sri Krishna Matha, St. Mary’s Island) & Karkala (Gomateshwara Statue)`;
   }
 
-  // 14. Out-of-scope question
+  // 14. Math or Date/Time questions
+  const mathResult = tryEvaluateMath(trimmed);
+  if (mathResult !== null) {
+    return `${mathResult}`;
+  }
+
+  if (/\b(what(?:'s| is)\s+(?:the\s+)?(?:time|date|day)|today'?s\s+date|current\s+time)\b/i.test(lower)) {
+    const now = new Date();
+    if (lower.includes('time') && !lower.includes('date')) {
+      return now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+    return now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  // 15. Generic fallback sentinel (used when offline or non-travel query hits sync helper)
   const cityNames = FALLBACK_CITIES.map((c) => c.name).join(', ');
-  return `I only have travel data for Coastal Karnataka (${cityNames}) and cannot answer that question directly.`;
+  return `I'm Namma AI! Ask me any question — general knowledge, math, or Coastal Karnataka travel (${cityNames}).`;
+}
+
+function tryEvaluateMath(raw: string): number | null {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/^(what\s+is|calculate|compute|solve|evaluate)\s+/i, '')
+    .replace(/[=?]/g, '')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .trim();
+
+  if (!/^[0-9+\-*/().^\s]+$/.test(cleaned) || !/\d/.test(cleaned) || !/[+\-*/^]/.test(cleaned)) {
+    return null;
+  }
+
+  let pos = 0;
+  const skipWs = () => {
+    while (pos < cleaned.length && cleaned[pos] === ' ') pos++;
+  };
+
+  const parseExpr = (): number => {
+    let val = parseTerm();
+    while (true) {
+      skipWs();
+      if (cleaned[pos] === '+') {
+        pos++;
+        val += parseTerm();
+      } else if (cleaned[pos] === '-') {
+        pos++;
+        val -= parseTerm();
+      } else {
+        return val;
+      }
+    }
+  };
+
+  const parseTerm = (): number => {
+    let val = parsePower();
+    while (true) {
+      skipWs();
+      if (cleaned[pos] === '*') {
+        pos++;
+        val *= parsePower();
+      } else if (cleaned[pos] === '/') {
+        pos++;
+        const divisor = parsePower();
+        if (divisor === 0) throw new Error('Division by zero');
+        val /= divisor;
+      } else {
+        return val;
+      }
+    }
+  };
+
+  const parsePower = (): number => {
+    const base = parseFactor();
+    skipWs();
+    if (cleaned[pos] === '^') {
+      pos++;
+      return Math.pow(base, parsePower());
+    }
+    return base;
+  };
+
+  const parseFactor = (): number => {
+    skipWs();
+    if (cleaned[pos] === '-') {
+      pos++;
+      return -parseFactor();
+    }
+    if (cleaned[pos] === '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (cleaned[pos] === '(') {
+      pos++;
+      const val = parseExpr();
+      skipWs();
+      if (cleaned[pos] !== ')') throw new Error('Mismatched paren');
+      pos++;
+      return val;
+    }
+    const start = pos;
+    while (pos < cleaned.length && /[0-9.]/.test(cleaned[pos])) pos++;
+    if (pos === start) throw new Error('Invalid token');
+    const num = Number(cleaned.slice(start, pos));
+    if (!Number.isFinite(num)) throw new Error('Invalid number');
+    return num;
+  };
+
+  try {
+    const result = parseExpr();
+    skipWs();
+    if (pos !== cleaned.length || !Number.isFinite(result)) return null;
+    return Number.isInteger(result) ? result : Number(result.toFixed(6));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikipediaSummary(query: string): Promise<string | null> {
+  const topic = query
+    .replace(/^(who|what|where|when|why|how)\s+(is|are|was|were|did|do|does)\s+(a|an|the)?\s*/i, '')
+    .replace(/^(tell me about|explain|define|describe)\s+/i, '')
+    .replace(/[?!.]+$/g, '')
+    .trim();
+
+  if (topic.length < 2) return null;
+
+  try {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&srlimit=1&format=json&origin=*`;
+    const searchRes = await fetch(searchUrl);
+    if (!searchRes.ok) return null;
+    const searchData = (await searchRes.json()) as {
+      query?: { search?: { title?: string }[] };
+    };
+    const title = searchData?.query?.search?.[0]?.title;
+    if (!title) return null;
+
+    const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+    const summaryRes = await fetch(summaryUrl);
+    if (!summaryRes.ok) return null;
+    const summaryData = (await summaryRes.json()) as { extract?: string };
+    return summaryData?.extract?.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export interface AIChatMessage {
@@ -486,8 +627,18 @@ export async function askNammaAI(messages: AIChatMessage[]): Promise<string> {
       }
     }
   } catch (err) {
-    console.warn('Backend AI request failed, using local fallback:', err);
+    console.warn('Backend AI request failed, using fallback:', err);
   }
 
-  return generateAIResponse(lastUserMsg);
+  const localAnswer = generateAIResponse(lastUserMsg);
+  if (!localAnswer.startsWith("I'm Namma AI! Ask me any question")) {
+    return localAnswer;
+  }
+
+  const wikiSummary = await fetchWikipediaSummary(lastUserMsg);
+  if (wikiSummary) {
+    return wikiSummary;
+  }
+
+  return localAnswer;
 }
