@@ -76,7 +76,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <GlassCard
                 key={city.id}
                 className="p-4 group overflow-hidden"
-                onClick={() => openGoogleMaps(city.name, city.latitude || undefined, city.longitude || undefined)}
+                onClick={() => openGoogleMaps(city.name)}
               >
                 <div className="relative h-36 w-full rounded-xl overflow-hidden mb-3 bg-orange-100">
                   <img
@@ -125,13 +125,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <GlassCard
                 key={exp.id}
                 className="p-4 group overflow-hidden"
-                onClick={() => {
-                  if (exp.google_maps_url) {
-                    openGoogleMaps(exp.title, exp.latitude || undefined, exp.longitude || undefined);
-                  } else {
-                    openGoogleMaps(exp.title);
-                  }
-                }}
+                onClick={() => openGoogleMaps(exp.title)}
               >
                 <div className="relative h-40 w-full rounded-xl overflow-hidden mb-3 bg-orange-100">
                   <img

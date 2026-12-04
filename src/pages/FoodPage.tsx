@@ -456,7 +456,7 @@ export function FoodPage() {
             <GlassCard
               key={r.id}
               className="p-0 overflow-hidden group cursor-pointer border border-orange-200/80 hover:border-orange-500 transition-all duration-300"
-              onClick={() => openGoogleMaps(`${r.name}, ${r.city}`)}
+              onClick={() => openGoogleMaps(`${r.name}, ${r.address}`)}
             >
               {/* Restaurant Food Photo */}
               <div className="relative h-44 w-full overflow-hidden bg-orange-100">
@@ -528,7 +528,7 @@ export function FoodPage() {
             <GlassCard
               key={hotel.id}
               className="p-0 overflow-hidden group cursor-pointer border border-orange-200/80 hover:border-orange-500 transition-all duration-300"
-              onClick={() => openGoogleMaps(`${hotel.name}, ${hotel.city}`)}
+              onClick={() => openGoogleMaps(`${hotel.name}, ${hotel.address}`)}
             >
               {/* Hotel Photo Banner */}
               <div className="relative h-48 w-full overflow-hidden bg-orange-100">
