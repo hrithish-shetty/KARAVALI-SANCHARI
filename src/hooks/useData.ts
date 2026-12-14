@@ -23,6 +23,11 @@ import {
   type TargetType,
 } from '../lib/supabase';
 import {
+  syncCollectionToCode,
+  type CodeSyncResult,
+  type SyncableCollection,
+} from '../lib/codeSync';
+import {
   FALLBACK_CITIES,
   FALLBACK_EXPERIENCES,
   FALLBACK_RESTAURANTS,
@@ -39,11 +44,42 @@ import {
   FALLBACK_REVIEWS,
 } from '../data/fallbackData';
 
+function hashItems<T>(items: T[]): string {
+  const str = JSON.stringify(items, (key, value) =>
+    key === 'created_at' || key === 'updated_at' || key === 'expires_at' ? undefined : value
+  );
+  let hash = 5381;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) + hash) ^ str.charCodeAt(i);
+  }
+  return `${str.length}:${(hash >>> 0).toString(36)}`;
+}
+
+interface StoredCollection<T> {
+  baseHash: string;
+  items: T[];
+}
+
 function readLocalCollection<T>(key: string, defaultItems: T[]): T[] {
   try {
     const raw = localStorage.getItem(key);
     if (raw) {
-      return JSON.parse(raw) as T[];
+      const parsed = JSON.parse(raw) as StoredCollection<T> | T[];
+      const defaultHash = hashItems(defaultItems);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+      if (parsed && Array.isArray(parsed.items)) {
+        const storedHash = hashItems(parsed.items);
+        if (defaultHash === storedHash) {
+          return defaultItems;
+        }
+        if (parsed.baseHash !== defaultHash) {
+          localStorage.removeItem(key);
+          return defaultItems;
+        }
+        return parsed.items;
+      }
     }
   } catch {
     // ignore invalid JSON
@@ -51,12 +87,36 @@ function readLocalCollection<T>(key: string, defaultItems: T[]): T[] {
   return defaultItems;
 }
 
-function writeLocalCollection<T>(key: string, items: T[]) {
+function writeLocalCollection<T>(key: string, items: T[], defaultItems: T[]) {
   try {
-    localStorage.setItem(key, JSON.stringify(items));
+    const payload: StoredCollection<T> = {
+      baseHash: hashItems(defaultItems),
+      items,
+    };
+    localStorage.setItem(key, JSON.stringify(payload));
   } catch {
     // ignore storage quota errors
   }
+}
+
+async function maybeSyncToCode<T>(
+  syncToCode: boolean,
+  collection: SyncableCollection,
+  localItems: T[] | null,
+  supabaseFetcher: () => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<CodeSyncResult | undefined> {
+  if (!syncToCode) return undefined;
+  if (!isSupabaseConfigured) {
+    return syncCollectionToCode(collection, localItems || []);
+  }
+  const { data, error } = await supabaseFetcher();
+  if (error || !data) {
+    return {
+      synced: false,
+      error: error?.message || 'Could not load updated records for code sync.',
+    };
+  }
+  return syncCollectionToCode(collection, data);
 }
 
 async function fetchWithFallback<T>(
@@ -138,7 +198,7 @@ export function useExperiences(cityId?: string) {
   return { experiences, loading, error };
 }
 
-export function useRestaurants(cityId?: string) {
+export function useRestaurants(cityId?: string, syncToCode = false) {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -166,47 +226,58 @@ export function useRestaurants(cityId?: string) {
     fetchRestaurants();
   }, [fetchRestaurants]);
 
+  const syncAllRestaurants = (localItems: Restaurant[] | null) =>
+    maybeSyncToCode(syncToCode, 'restaurants', localItems, () =>
+      supabase.from('restaurants').select('*').order('rating', { ascending: false })
+    );
+
   const createRestaurant = async (item: Omit<Restaurant, 'id'>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Restaurant>('karavali_local_restaurants', FALLBACK_RESTAURANTS);
       const created: Restaurant = { ...item, id: `rest-${Date.now()}` };
-      writeLocalCollection('karavali_local_restaurants', [created, ...current]);
+      const next = [created, ...current];
+      writeLocalCollection('karavali_local_restaurants', next, FALLBACK_RESTAURANTS);
       await fetchRestaurants();
-      return created;
+      const codeSync = await syncAllRestaurants(next);
+      return { item: created, codeSync };
     }
     const dbPayload = { ...item };
     delete dbPayload.city;
     const { data, error } = await supabase.from('restaurants').insert([dbPayload]).select().single();
     if (error) throw new Error(error.message);
     await fetchRestaurants();
-    return data as Restaurant;
+    const codeSync = await syncAllRestaurants(null);
+    return { item: data as Restaurant, codeSync };
   };
 
   const updateRestaurant = async (id: string, updates: Partial<Restaurant>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Restaurant>('karavali_local_restaurants', FALLBACK_RESTAURANTS);
       const next = current.map((r) => (r.id === id ? { ...r, ...updates } : r));
-      writeLocalCollection('karavali_local_restaurants', next);
+      writeLocalCollection('karavali_local_restaurants', next, FALLBACK_RESTAURANTS);
       await fetchRestaurants();
-      return;
+      return syncAllRestaurants(next);
     }
     const dbUpdates = { ...updates };
     delete dbUpdates.city;
     const { error } = await supabase.from('restaurants').update(dbUpdates).eq('id', id);
     if (error) throw new Error(error.message);
     await fetchRestaurants();
+    return syncAllRestaurants(null);
   };
 
   const deleteRestaurant = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Restaurant>('karavali_local_restaurants', FALLBACK_RESTAURANTS);
-      writeLocalCollection('karavali_local_restaurants', current.filter((r) => r.id !== id));
+      const next = current.filter((r) => r.id !== id);
+      writeLocalCollection('karavali_local_restaurants', next, FALLBACK_RESTAURANTS);
       await fetchRestaurants();
-      return;
+      return syncAllRestaurants(next);
     }
     const { error } = await supabase.from('restaurants').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchRestaurants();
+    return syncAllRestaurants(null);
   };
 
   return { restaurants, loading, error, refetch: fetchRestaurants, createRestaurant, updateRestaurant, deleteRestaurant };
@@ -231,7 +302,7 @@ export function useTransportOptions() {
   return { options, loading, error };
 }
 
-export function useEvents(cityId?: string) {
+export function useEvents(cityId?: string, syncToCode = false) {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -259,42 +330,54 @@ export function useEvents(cityId?: string) {
     fetchEvents();
   }, [fetchEvents]);
 
+  const syncAllEvents = (localItems: Event[] | null) =>
+    maybeSyncToCode(syncToCode, 'events', localItems, () =>
+      supabase.from('events').select('*').order('event_date')
+    );
+
   const createEvent = async (item: Omit<Event, 'id'>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Event>('karavali_local_events', FALLBACK_EVENTS);
       const created: Event = { ...item, id: `ev-${Date.now()}` };
-      writeLocalCollection('karavali_local_events', [created, ...current]);
+      const next = [created, ...current];
+      writeLocalCollection('karavali_local_events', next, FALLBACK_EVENTS);
       await fetchEvents();
-      return created;
+      const codeSync = await syncAllEvents(next);
+      return { item: created, codeSync };
     }
     const { data, error } = await supabase.from('events').insert([item]).select().single();
     if (error) throw new Error(error.message);
     await fetchEvents();
-    return data as Event;
+    const codeSync = await syncAllEvents(null);
+    return { item: data as Event, codeSync };
   };
 
   const updateEvent = async (id: string, updates: Partial<Event>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Event>('karavali_local_events', FALLBACK_EVENTS);
-      writeLocalCollection('karavali_local_events', current.map((e) => (e.id === id ? { ...e, ...updates } : e)));
+      const next = current.map((e) => (e.id === id ? { ...e, ...updates } : e));
+      writeLocalCollection('karavali_local_events', next, FALLBACK_EVENTS);
       await fetchEvents();
-      return;
+      return syncAllEvents(next);
     }
     const { error } = await supabase.from('events').update(updates).eq('id', id);
     if (error) throw new Error(error.message);
     await fetchEvents();
+    return syncAllEvents(null);
   };
 
   const deleteEvent = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Event>('karavali_local_events', FALLBACK_EVENTS);
-      writeLocalCollection('karavali_local_events', current.filter((e) => e.id !== id));
+      const next = current.filter((e) => e.id !== id);
+      writeLocalCollection('karavali_local_events', next, FALLBACK_EVENTS);
       await fetchEvents();
-      return;
+      return syncAllEvents(next);
     }
     const { error } = await supabase.from('events').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchEvents();
+    return syncAllEvents(null);
   };
 
   return { events, loading, error, refetch: fetchEvents, createEvent, updateEvent, deleteEvent };
@@ -488,7 +571,7 @@ export function useTransportRoutes(origin?: string, destination?: string) {
   return { routes, loading, error };
 }
 
-export function useHotels(cityId?: string) {
+export function useHotels(cityId?: string, syncToCode = false) {
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -516,52 +599,64 @@ export function useHotels(cityId?: string) {
     fetchHotels();
   }, [fetchHotels]);
 
+  const syncAllHotels = (localItems: Hotel[] | null) =>
+    maybeSyncToCode(syncToCode, 'hotels', localItems, () =>
+      supabase.from('hotels').select('*').order('price_per_night_min', { ascending: true })
+    );
+
   const createHotel = async (item: Omit<Hotel, 'id'>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Hotel>('karavali_local_hotels', FALLBACK_HOTELS);
       const created: Hotel = { ...item, id: `hotel-${Date.now()}` };
-      writeLocalCollection('karavali_local_hotels', [created, ...current]);
+      const next = [created, ...current];
+      writeLocalCollection('karavali_local_hotels', next, FALLBACK_HOTELS);
       await fetchHotels();
-      return created;
+      const codeSync = await syncAllHotels(next);
+      return { item: created, codeSync };
     }
     const dbPayload = { ...item };
     delete dbPayload.city;
     const { data, error } = await supabase.from('hotels').insert([dbPayload]).select().single();
     if (error) throw new Error(error.message);
     await fetchHotels();
-    return data as Hotel;
+    const codeSync = await syncAllHotels(null);
+    return { item: data as Hotel, codeSync };
   };
 
   const updateHotel = async (id: string, updates: Partial<Hotel>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Hotel>('karavali_local_hotels', FALLBACK_HOTELS);
-      writeLocalCollection('karavali_local_hotels', current.map((h) => (h.id === id ? { ...h, ...updates } : h)));
+      const next = current.map((h) => (h.id === id ? { ...h, ...updates } : h));
+      writeLocalCollection('karavali_local_hotels', next, FALLBACK_HOTELS);
       await fetchHotels();
-      return;
+      return syncAllHotels(next);
     }
     const dbUpdates = { ...updates };
     delete dbUpdates.city;
     const { error } = await supabase.from('hotels').update(dbUpdates).eq('id', id);
     if (error) throw new Error(error.message);
     await fetchHotels();
+    return syncAllHotels(null);
   };
 
   const deleteHotel = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Hotel>('karavali_local_hotels', FALLBACK_HOTELS);
-      writeLocalCollection('karavali_local_hotels', current.filter((h) => h.id !== id));
+      const next = current.filter((h) => h.id !== id);
+      writeLocalCollection('karavali_local_hotels', next, FALLBACK_HOTELS);
       await fetchHotels();
-      return;
+      return syncAllHotels(next);
     }
     const { error } = await supabase.from('hotels').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchHotels();
+    return syncAllHotels(null);
   };
 
   return { hotels, loading, error, refetch: fetchHotels, createHotel, updateHotel, deleteHotel };
 }
 
-export function useDestinations() {
+export function useDestinations(syncToCode = false) {
   const [destinations, setDestinations] = useState<DestinationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -581,6 +676,11 @@ export function useDestinations() {
     fetchDestinations();
   }, [fetchDestinations]);
 
+  const syncAllDestinations = (localItems: DestinationItem[] | null) =>
+    maybeSyncToCode(syncToCode, 'destinations', localItems, () =>
+      supabase.from('destinations').select('*').order('created_at', { ascending: false })
+    );
+
   const createDestination = async (item: Omit<DestinationItem, 'id' | 'created_at' | 'updated_at'>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<DestinationItem>('karavali_local_destinations', FALLBACK_DESTINATIONS);
@@ -589,25 +689,28 @@ export function useDestinations() {
         id: `dest-${Date.now()}`,
         created_at: new Date().toISOString(),
       };
-      writeLocalCollection('karavali_local_destinations', [created, ...current]);
+      const next = [created, ...current];
+      writeLocalCollection('karavali_local_destinations', next, FALLBACK_DESTINATIONS);
       await fetchDestinations();
-      return created;
+      const codeSync = await syncAllDestinations(next);
+      return { item: created, codeSync };
     }
     const { data, error } = await supabase.from('destinations').insert([item]).select().single();
     if (error) throw new Error(error.message);
     await fetchDestinations();
-    return data as DestinationItem;
+    const codeSync = await syncAllDestinations(null);
+    return { item: data as DestinationItem, codeSync };
   };
 
   const updateDestination = async (id: string, updates: Partial<DestinationItem>) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<DestinationItem>('karavali_local_destinations', FALLBACK_DESTINATIONS);
-      writeLocalCollection(
-        'karavali_local_destinations',
-        current.map((d) => (d.id === id ? { ...d, ...updates, updated_at: new Date().toISOString() } : d))
+      const next = current.map((d) =>
+        d.id === id ? { ...d, ...updates, updated_at: new Date().toISOString() } : d
       );
+      writeLocalCollection('karavali_local_destinations', next, FALLBACK_DESTINATIONS);
       await fetchDestinations();
-      return;
+      return syncAllDestinations(next);
     }
     const { error } = await supabase
       .from('destinations')
@@ -615,18 +718,21 @@ export function useDestinations() {
       .eq('id', id);
     if (error) throw new Error(error.message);
     await fetchDestinations();
+    return syncAllDestinations(null);
   };
 
   const deleteDestination = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<DestinationItem>('karavali_local_destinations', FALLBACK_DESTINATIONS);
-      writeLocalCollection('karavali_local_destinations', current.filter((d) => d.id !== id));
+      const next = current.filter((d) => d.id !== id);
+      writeLocalCollection('karavali_local_destinations', next, FALLBACK_DESTINATIONS);
       await fetchDestinations();
-      return;
+      return syncAllDestinations(next);
     }
     const { error } = await supabase.from('destinations').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchDestinations();
+    return syncAllDestinations(null);
   };
 
   return {
@@ -640,7 +746,7 @@ export function useDestinations() {
   };
 }
 
-export function useCrowdReports(destinationId?: string, includeAll = false) {
+export function useCrowdReports(destinationId?: string, includeAll = false, syncToCode = false) {
   const [reports, setReports] = useState<CrowdReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -729,7 +835,7 @@ export function useCrowdReports(destinationId?: string, includeAll = false) {
         expires_at: expiresAt,
         created_at: new Date().toISOString(),
       };
-      writeLocalCollection('karavali_local_crowd_reports', [created, ...current]);
+      writeLocalCollection('karavali_local_crowd_reports', [created, ...current], FALLBACK_CROWD_REPORTS);
       await fetchReports();
       return created;
     }
@@ -752,34 +858,48 @@ export function useCrowdReports(destinationId?: string, includeAll = false) {
     return data as CrowdReport;
   };
 
+  const syncAllCrowdReports = (localItems: CrowdReport[] | null) =>
+    maybeSyncToCode(syncToCode, 'crowd_reports', localItems, () =>
+      supabase.from('crowd_reports').select('*').order('created_at', { ascending: false }).limit(50)
+    );
+
   const moderateReport = async (id: string, status: CrowdReportStatus) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<CrowdReport>('karavali_local_crowd_reports', FALLBACK_CROWD_REPORTS);
-      writeLocalCollection('karavali_local_crowd_reports', current.map((r) => (r.id === id ? { ...r, status } : r)));
+      const next = current.map((r) => (r.id === id ? { ...r, status } : r));
+      writeLocalCollection('karavali_local_crowd_reports', next, FALLBACK_CROWD_REPORTS);
       await fetchReports();
-      return;
+      return syncAllCrowdReports(next);
     }
     const { error } = await supabase.from('crowd_reports').update({ status }).eq('id', id);
     if (error) throw new Error(error.message);
     await fetchReports();
+    return syncAllCrowdReports(null);
   };
 
   const deleteReport = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<CrowdReport>('karavali_local_crowd_reports', FALLBACK_CROWD_REPORTS);
-      writeLocalCollection('karavali_local_crowd_reports', current.filter((r) => r.id !== id));
+      const next = current.filter((r) => r.id !== id);
+      writeLocalCollection('karavali_local_crowd_reports', next, FALLBACK_CROWD_REPORTS);
       await fetchReports();
-      return;
+      return syncAllCrowdReports(next);
     }
     const { error } = await supabase.from('crowd_reports').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchReports();
+    return syncAllCrowdReports(null);
   };
 
   return { reports, loading, error, refetch: fetchReports, submitReport, moderateReport, deleteReport };
 }
 
-export function useReviews(targetType?: TargetType, targetId?: string, includeHidden = false) {
+export function useReviews(
+  targetType?: TargetType,
+  targetId?: string,
+  includeHidden = false,
+  syncToCode = false
+) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -838,7 +958,7 @@ export function useReviews(targetType?: TargetType, targetId?: string, includeHi
         status: 'published',
         created_at: new Date().toISOString(),
       };
-      writeLocalCollection('karavali_local_reviews', [created, ...current]);
+      writeLocalCollection('karavali_local_reviews', [created, ...current], FALLBACK_REVIEWS);
       await fetchReviews();
       return created;
     }
@@ -853,28 +973,37 @@ export function useReviews(targetType?: TargetType, targetId?: string, includeHi
     return data as Review;
   };
 
+  const syncAllReviews = (localItems: Review[] | null) =>
+    maybeSyncToCode(syncToCode, 'reviews', localItems, () =>
+      supabase.from('reviews').select('*').order('created_at', { ascending: false })
+    );
+
   const moderateReview = async (id: string, status: 'published' | 'hidden') => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Review>('karavali_local_reviews', FALLBACK_REVIEWS);
-      writeLocalCollection('karavali_local_reviews', current.map((r) => (r.id === id ? { ...r, status } : r)));
+      const next = current.map((r) => (r.id === id ? { ...r, status } : r));
+      writeLocalCollection('karavali_local_reviews', next, FALLBACK_REVIEWS);
       await fetchReviews();
-      return;
+      return syncAllReviews(next);
     }
     const { error } = await supabase.from('reviews').update({ status }).eq('id', id);
     if (error) throw new Error(error.message);
     await fetchReviews();
+    return syncAllReviews(null);
   };
 
   const deleteReview = async (id: string) => {
     if (!isSupabaseConfigured) {
       const current = readLocalCollection<Review>('karavali_local_reviews', FALLBACK_REVIEWS);
-      writeLocalCollection('karavali_local_reviews', current.filter((r) => r.id !== id));
+      const next = current.filter((r) => r.id !== id);
+      writeLocalCollection('karavali_local_reviews', next, FALLBACK_REVIEWS);
       await fetchReviews();
-      return;
+      return syncAllReviews(next);
     }
     const { error } = await supabase.from('reviews').delete().eq('id', id);
     if (error) throw new Error(error.message);
     await fetchReviews();
+    return syncAllReviews(null);
   };
 
   return { reviews, loading, error, refetch: fetchReviews, submitReview, moderateReview, deleteReview };
@@ -940,7 +1069,7 @@ export function useFavorites(userId?: string) {
       const current = readLocalCollection<Favorite>(storageKey, []);
       if (existing) {
         const next = current.filter((f) => f.id !== existing.id);
-        writeLocalCollection(storageKey, next);
+        writeLocalCollection(storageKey, next, []);
         setFavorites(next);
         return false;
       }
@@ -955,7 +1084,7 @@ export function useFavorites(userId?: string) {
         created_at: new Date().toISOString(),
       };
       const next = [created, ...current];
-      writeLocalCollection(storageKey, next);
+      writeLocalCollection(storageKey, next, []);
       setFavorites(next);
       return true;
     }

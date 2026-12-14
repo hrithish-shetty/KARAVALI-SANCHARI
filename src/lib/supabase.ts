@@ -268,12 +268,28 @@ export type Favorite = {
 
 export async function uploadMediaImage(file: File, folder: string): Promise<string> {
   if (!isSupabaseConfigured) {
-    return new Promise((resolve, reject) => {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(new Error('Failed to read image file'));
       reader.readAsDataURL(file);
     });
+
+    try {
+      const res = await fetch('/api/admin-upload-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder, fileName: file.name, dataUrl }),
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as { url?: string };
+        if (payload?.url) return payload.url;
+      }
+    } catch {
+      // Fallback to inline DataURL when dev image upload route is unavailable
+    }
+
+    return dataUrl;
   }
 
   const ext = file.name.split('.').pop() || 'jpg';

@@ -603,7 +603,7 @@ const CITY_NAME_TO_ID: Record<string, string> = {
 };
 
 export const FALLBACK_DESTINATIONS: DestinationItem[] = exploreData.map((item, idx) => ({
-  id: `dest-${idx + 1}`,
+  id: item.id || `dest-${idx + 1}`,
   city_id: CITY_NAME_TO_ID[item.city] || null,
   city: item.city,
   name: item.name,
@@ -612,11 +612,13 @@ export const FALLBACK_DESTINATIONS: DestinationItem[] = exploreData.map((item, i
   location: item.location,
   latitude: null,
   longitude: null,
-  google_maps_url: `https://www.google.com/maps/search/${encodeURIComponent(`${item.name}, ${item.location}`)}`,
-  image_url: item.localImage,
+  google_maps_url:
+    item.googleMapsUrl ||
+    `https://www.google.com/maps/search/${encodeURIComponent(`${item.name}, ${item.location}`)}`,
+  image_url: item.localImage || item.onlineImage || '/images/explore-fallback.jpg',
   online_image_url: item.onlineImage || null,
-  opening_hours: '6:00 AM - 6:00 PM',
-  entry_fee: 'Free',
+  opening_hours: item.openingHours || '6:00 AM - 6:00 PM',
+  entry_fee: item.entryFee || 'Free',
 }));
 
 export const FALLBACK_CROWD_REPORTS: CrowdReport[] = [

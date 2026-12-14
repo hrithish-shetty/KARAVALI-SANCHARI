@@ -1,5 +1,6 @@
 
 export interface Destination {
+  id?: string;
   name: string;
   desc: string;
   location: string;
@@ -7,6 +8,9 @@ export interface Destination {
   category: 'Nature' | 'Culture' | 'History';
   localImage: string;
   onlineImage: string;
+  openingHours?: string;
+  entryFee?: string;
+  googleMapsUrl?: string;
 }
 
 export const exploreData: Destination[] = [

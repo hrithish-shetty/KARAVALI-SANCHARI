@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { GlassCard, Badge, SectionHeader } from '../components/UI';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -10,6 +10,11 @@ import {
   useRestaurants,
   useReviews,
 } from '../hooks/useData';
+import {
+  checkCodeSyncAvailable,
+  syncAllCollectionsToCode,
+  type CodeSyncResult,
+} from '../lib/codeSync';
 import {
   ADMIN_EMAIL,
   uploadMediaImage,
@@ -24,20 +29,67 @@ import {
 type AdminTab = 'destinations' | 'restaurants' | 'hotels' | 'events' | 'crowd' | 'reviews';
 
 const CITY_NAMES = ['Mangalore', 'Udupi', 'Moodbidri', 'Karkala', 'All'] as const;
+const ADMIN_TAB_KEY = 'karavali_admin_active_tab';
+const ADMIN_FEEDBACK_KEY = 'karavali_admin_feedback';
+
+function readInitialTab(): AdminTab {
+  try {
+    const saved = sessionStorage.getItem(ADMIN_TAB_KEY) as AdminTab | null;
+    if (
+      saved &&
+      ['destinations', 'restaurants', 'hotels', 'events', 'crowd', 'reviews'].includes(saved)
+    ) {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return 'destinations';
+}
+
+function readInitialFeedback(): string | null {
+  try {
+    const raw = sessionStorage.getItem(ADMIN_FEEDBACK_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(ADMIN_FEEDBACK_KEY);
+    const parsed = JSON.parse(raw) as { message?: string; ts?: number };
+    if (parsed?.message && parsed?.ts && Date.now() - parsed.ts < 10000) {
+      return parsed.message;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export function AdminPage() {
   const { user, isAdmin, signOut } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminTab>('destinations');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [activeTab, setActiveTabState] = useState<AdminTab>(readInitialTab);
+  const [feedback, setFeedback] = useState<string | null>(readInitialFeedback);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [codeSyncAvailable, setCodeSyncAvailable] = useState<boolean | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  const setActiveTab = (tab: AdminTab) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem(ADMIN_TAB_KEY, tab);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    checkCodeSyncAvailable().then(setCodeSyncAvailable);
+  }, []);
 
   const { cities } = useCities();
-  const { destinations, createDestination, updateDestination, deleteDestination } = useDestinations();
-  const { restaurants, createRestaurant, updateRestaurant, deleteRestaurant } = useRestaurants();
-  const { hotels, createHotel, updateHotel, deleteHotel } = useHotels();
-  const { events, createEvent, updateEvent, deleteEvent } = useEvents();
-  const { reports, moderateReport, deleteReport } = useCrowdReports(undefined, true);
-  const { reviews, moderateReview, deleteReview } = useReviews(undefined, undefined, true);
+  const { destinations, createDestination, updateDestination, deleteDestination } = useDestinations(true);
+  const { restaurants, createRestaurant, updateRestaurant, deleteRestaurant } = useRestaurants(undefined, true);
+  const { hotels, createHotel, updateHotel, deleteHotel } = useHotels(undefined, true);
+  const { events, createEvent, updateEvent, deleteEvent } = useEvents(undefined, true);
+  const { reports, moderateReport, deleteReport } = useCrowdReports(undefined, true, true);
+  const { reviews, moderateReview, deleteReview } = useReviews(undefined, undefined, true, true);
 
   const cityMap = useMemo(() => {
     const byName: Record<string, string> = {};
@@ -51,6 +103,7 @@ export function AdminPage() {
 
   // ── Destination Form State ────────────────────────────────────────────────
   const [editingDestId, setEditingDestId] = useState<string | null>(null);
+  const [editingDestOnlineUrl, setEditingDestOnlineUrl] = useState<string | null>(null);
   const [destForm, setDestForm] = useState({
     name: '',
     city: 'Udupi',
@@ -154,9 +207,23 @@ export function AdminPage() {
     );
   }
 
-  const notify = (msg: string) => {
-    setFeedback(msg);
+  const notify = (msg: string, codeSync?: CodeSyncResult) => {
+    const finalMsg =
+      codeSync?.synced && codeSync.files?.length
+        ? `${msg} Code edited: ${codeSync.files.join(', ')}`
+        : msg;
+    setFeedback(finalMsg);
     setErrorMsg(null);
+    if (codeSync?.synced) {
+      try {
+        sessionStorage.setItem(
+          ADMIN_FEEDBACK_KEY,
+          JSON.stringify({ message: finalMsg, ts: Date.now() })
+        );
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const fail = (err: unknown) => {
@@ -164,9 +231,32 @@ export function AdminPage() {
     setFeedback(null);
   };
 
+  const handleSyncAllToCode = async () => {
+    setSyncingAll(true);
+    setErrorMsg(null);
+    try {
+      const res = await syncAllCollectionsToCode({
+        destinations,
+        restaurants,
+        hotels,
+        events,
+        crowd_reports: reports,
+        reviews,
+      });
+      if (res.synced) {
+        notify('All admin collections synced.', res);
+      } else {
+        setErrorMsg(res.error || 'Code sync is only available in the local dev server.');
+      }
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   const submitDestination = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const trimmedImg = destForm.image_url.trim();
       const payload = {
         city_id: cityMap.byName[destForm.city] || null,
         city: destForm.city,
@@ -174,8 +264,12 @@ export function AdminPage() {
         category: destForm.category,
         location: destForm.location.trim() || destForm.city,
         description: destForm.description.trim() || null,
-        image_url: destForm.image_url.trim() || '/images/explore-fallback.jpg',
-        online_image_url: destForm.image_url.startsWith('http') ? destForm.image_url.trim() : null,
+        image_url: trimmedImg || '/images/explore-fallback.jpg',
+        online_image_url: trimmedImg.startsWith('http')
+          ? trimmedImg
+          : editingDestId
+            ? editingDestOnlineUrl
+            : null,
         opening_hours: destForm.opening_hours.trim() || null,
         entry_fee: destForm.entry_fee.trim() || 'Free',
         latitude: null,
@@ -183,13 +277,14 @@ export function AdminPage() {
         google_maps_url: `https://www.google.com/maps/search/${encodeURIComponent(`${destForm.name} ${destForm.location || destForm.city}`)}`,
       };
       if (editingDestId) {
-        await updateDestination(editingDestId, payload);
-        notify('Destination updated.');
+        const codeSync = await updateDestination(editingDestId, payload);
+        notify('Destination updated.', codeSync);
       } else {
-        await createDestination(payload);
-        notify('Destination added.');
+        const { codeSync } = await createDestination(payload);
+        notify('Destination added.', codeSync);
       }
       setEditingDestId(null);
+      setEditingDestOnlineUrl(null);
       setDestForm({
         name: '',
         city: 'Udupi',
@@ -207,6 +302,7 @@ export function AdminPage() {
 
   const startEditDestination = (d: DestinationItem) => {
     setEditingDestId(d.id);
+    setEditingDestOnlineUrl(d.online_image_url || null);
     setDestForm({
       name: d.name,
       city: d.city,
@@ -239,11 +335,11 @@ export function AdminPage() {
         opening_hours: null,
       };
       if (editingRestId) {
-        await updateRestaurant(editingRestId, payload);
-        notify('Restaurant updated.');
+        const codeSync = await updateRestaurant(editingRestId, payload);
+        notify('Restaurant updated.', codeSync);
       } else {
-        await createRestaurant(payload);
-        notify('Restaurant added.');
+        const { codeSync } = await createRestaurant(payload);
+        notify('Restaurant added.', codeSync);
       }
       setEditingRestId(null);
       setRestForm({
@@ -306,11 +402,11 @@ export function AdminPage() {
         is_student_friendly: hotelForm.is_student_friendly,
       };
       if (editingHotelId) {
-        await updateHotel(editingHotelId, payload);
-        notify('Stay updated.');
+        const codeSync = await updateHotel(editingHotelId, payload);
+        notify('Stay updated.', codeSync);
       } else {
-        await createHotel(payload);
-        notify('Stay added.');
+        const { codeSync } = await createHotel(payload);
+        notify('Stay added.', codeSync);
       }
       setEditingHotelId(null);
       setHotelForm({
@@ -362,11 +458,11 @@ export function AdminPage() {
         website_url: null,
       };
       if (editingEventId) {
-        await updateEvent(editingEventId, payload);
-        notify('Event updated.');
+        const codeSync = await updateEvent(editingEventId, payload);
+        notify('Event updated.', codeSync);
       } else {
-        await createEvent(payload);
-        notify('Event added.');
+        const { codeSync } = await createEvent(payload);
+        notify('Event added.', codeSync);
       }
       setEditingEventId(null);
       setEventForm({
@@ -396,11 +492,42 @@ export function AdminPage() {
 
   return (
     <div className="space-y-8 px-4 py-6 md:px-8">
-      <SectionHeader
-        title="Admin Content Studio"
-        subtitle="Manage destinations, restaurants, stays, events, crowd reports & reviews dynamically"
-        accent="from-orange-600 to-amber-500"
-      />
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <SectionHeader
+          title="Admin Content Studio"
+          subtitle="Manage destinations, restaurants, stays, events, crowd reports & reviews — edits automatically sync to source code"
+          accent="from-orange-600 to-amber-500"
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          {codeSyncAvailable !== null && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                codeSyncAvailable
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  codeSyncAvailable ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              {codeSyncAvailable ? 'Code Auto-Sync: Active' : 'Code Auto-Sync: Dev Server Only'}
+            </span>
+          )}
+          {codeSyncAvailable && (
+            <button
+              type="button"
+              disabled={syncingAll}
+              onClick={handleSyncAllToCode}
+              className="rounded-xl border border-orange-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-50 disabled:opacity-50 transition"
+            >
+              {syncingAll ? 'Syncing Code...' : 'Sync All to Code'}
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Quick Stats */}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
@@ -537,7 +664,10 @@ export function AdminPage() {
                 {editingDestId && (
                   <button
                     type="button"
-                    onClick={() => setEditingDestId(null)}
+                    onClick={() => {
+                      setEditingDestId(null);
+                      setEditingDestOnlineUrl(null);
+                    }}
                     className="rounded-xl border border-orange-200 px-3 py-2 text-xs"
                   >
                     Cancel
@@ -576,7 +706,11 @@ export function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteDestination(d.id).then(() => notify('Destination deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteDestination(d.id)
+                        .then((codeSync) => notify('Destination deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-100"
                   >
                     Delete
@@ -638,11 +772,24 @@ export function AdminPage() {
                 className="w-full rounded-xl border border-orange-200 px-3 py-2 text-sm"
               />
               <input
-                placeholder="Image URL"
+                placeholder="Image URL or upload below"
                 value={restForm.image_url}
                 onChange={(e) => setRestForm((p) => ({ ...p, image_url: e.target.value }))}
                 className="w-full rounded-xl border border-orange-200 px-3 py-2 text-xs"
               />
+              <label className="block text-xs text-gray-600">
+                Upload Image:
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploading}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleImageUpload(f, 'restaurants', (url) => setRestForm((p) => ({ ...p, image_url: url })));
+                  }}
+                  className="mt-1 block w-full text-xs"
+                />
+              </label>
               <label className="flex items-center gap-2 text-xs text-gray-700">
                 <input
                   type="checkbox"
@@ -651,12 +798,23 @@ export function AdminPage() {
                 />
                 Mark as Local Favorite
               </label>
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
-              >
-                {editingRestId ? 'Save Changes' : 'Add Restaurant'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+                >
+                  {editingRestId ? 'Save Changes' : 'Add Restaurant'}
+                </button>
+                {editingRestId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingRestId(null)}
+                    className="rounded-xl border border-orange-200 px-3 py-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </GlassCard>
 
@@ -679,7 +837,11 @@ export function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteRestaurant(r.id).then(() => notify('Restaurant deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteRestaurant(r.id)
+                        .then((codeSync) => notify('Restaurant deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-600"
                   >
                     Delete
@@ -759,11 +921,24 @@ export function AdminPage() {
                 className="w-full rounded-xl border border-orange-200 px-3 py-2 text-xs"
               />
               <input
-                placeholder="Image URL"
+                placeholder="Image URL or upload below"
                 value={hotelForm.image_url}
                 onChange={(e) => setHotelForm((p) => ({ ...p, image_url: e.target.value }))}
                 className="w-full rounded-xl border border-orange-200 px-3 py-2 text-xs"
               />
+              <label className="block text-xs text-gray-600">
+                Upload Image:
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploading}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleImageUpload(f, 'hotels', (url) => setHotelForm((p) => ({ ...p, image_url: url })));
+                  }}
+                  className="mt-1 block w-full text-xs"
+                />
+              </label>
               <label className="flex items-center gap-2 text-xs text-gray-700">
                 <input
                   type="checkbox"
@@ -772,12 +947,23 @@ export function AdminPage() {
                 />
                 Student Friendly
               </label>
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
-              >
-                {editingHotelId ? 'Save Stay' : 'Add Stay'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+                >
+                  {editingHotelId ? 'Save Stay' : 'Add Stay'}
+                </button>
+                {editingHotelId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingHotelId(null)}
+                    className="rounded-xl border border-orange-200 px-3 py-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </GlassCard>
 
@@ -800,7 +986,11 @@ export function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteHotel(h.id).then(() => notify('Stay deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteHotel(h.id)
+                        .then((codeSync) => notify('Stay deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-600"
                   >
                     Delete
@@ -864,12 +1054,23 @@ export function AdminPage() {
                 onChange={(e) => setEventForm((p) => ({ ...p, description: e.target.value }))}
                 className="w-full rounded-xl border border-orange-200 px-3 py-2 text-sm"
               />
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
-              >
-                {editingEventId ? 'Save Event' : 'Add Event'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-orange-600 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+                >
+                  {editingEventId ? 'Save Event' : 'Add Event'}
+                </button>
+                {editingEventId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingEventId(null)}
+                    className="rounded-xl border border-orange-200 px-3 py-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </GlassCard>
 
@@ -894,7 +1095,11 @@ export function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteEvent(ev.id).then(() => notify('Event deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteEvent(ev.id)
+                        .then((codeSync) => notify('Event deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-600"
                   >
                     Delete
@@ -932,7 +1137,11 @@ export function AdminPage() {
                     <button
                       key={st}
                       type="button"
-                      onClick={() => moderateReport(report.id, st).then(() => notify(`Report marked ${st}.`)).catch(fail)}
+                      onClick={() =>
+                        moderateReport(report.id, st)
+                          .then((codeSync) => notify(`Report marked ${st}.`, codeSync))
+                          .catch(fail)
+                      }
                       className={`rounded-lg border px-2.5 py-1 text-xs capitalize ${
                         report.status === st
                           ? 'bg-orange-600 border-orange-600 text-white'
@@ -944,7 +1153,11 @@ export function AdminPage() {
                   ))}
                   <button
                     type="button"
-                    onClick={() => deleteReport(report.id).then(() => notify('Report deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteReport(report.id)
+                        .then((codeSync) => notify('Report deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs text-red-600"
                   >
                     Delete
@@ -982,7 +1195,7 @@ export function AdminPage() {
                     type="button"
                     onClick={() =>
                       moderateReview(rev.id, rev.status === 'published' ? 'hidden' : 'published')
-                        .then(() => notify('Review visibility updated.'))
+                        .then((codeSync) => notify('Review visibility updated.', codeSync))
                         .catch(fail)
                     }
                     className="rounded-lg border border-orange-200 px-3 py-1.5 text-xs"
@@ -991,7 +1204,11 @@ export function AdminPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteReview(rev.id).then(() => notify('Review deleted.')).catch(fail)}
+                    onClick={() =>
+                      deleteReview(rev.id)
+                        .then((codeSync) => notify('Review deleted.', codeSync))
+                        .catch(fail)
+                    }
                     className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-600"
                   >
                     Delete
