@@ -11,7 +11,7 @@ import {
   useReviews,
 } from '../hooks/useData';
 import {
-  isSupabaseConfigured,
+  ADMIN_EMAIL,
   uploadMediaImage,
   type CrowdReportStatus,
   type DestinationCategory,
@@ -26,7 +26,7 @@ type AdminTab = 'destinations' | 'restaurants' | 'hotels' | 'events' | 'crowd' |
 const CITY_NAMES = ['Mangalore', 'Udupi', 'Moodbidri', 'Karkala', 'All'] as const;
 
 export function AdminPage() {
-  const { isAdmin, updateProfile } = useAuth();
+  const { user, isAdmin, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('destinations');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -127,26 +127,28 @@ export function AdminPage() {
       <div className="px-4 py-12 md:px-8 max-w-2xl mx-auto">
         <GlassCard hover={false} className="p-8 text-center space-y-4">
           <div className="text-4xl">🔐</div>
-          <h2 className="text-2xl font-bold text-gray-900">Admin Access Required</h2>
+          <h2 className="text-2xl font-bold text-gray-900">Admin Access Restricted</h2>
           <p className="text-sm text-gray-600">
-            Only accounts with the <code className="bg-orange-50 px-1.5 py-0.5 rounded">admin</code> role in{' '}
-            <code className="bg-orange-50 px-1.5 py-0.5 rounded">user_profiles</code> can manage destinations,
-            restaurants, stays, and moderation.
+            This admin portal is restricted exclusively to{' '}
+            <code className="bg-orange-50 px-1.5 py-0.5 rounded font-semibold text-orange-700">
+              {ADMIN_EMAIL}
+            </code>
+            .
           </p>
-          {!isSupabaseConfigured ? (
-            <button
-              type="button"
-              onClick={() => updateProfile({ role: 'admin' })}
-              className="rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 transition"
-            >
-              Enable Admin Mode (Local Demo)
-            </button>
-          ) : (
-            <p className="text-xs text-gray-500 bg-orange-50 border border-orange-200 rounded-xl p-3">
-              In Supabase SQL Editor, promote your user with:{' '}
-              <code>UPDATE public.user_profiles SET role = &apos;admin&apos; WHERE email = &apos;your@email.com&apos;;</code>
+          {user?.email && (
+            <p className="text-xs text-gray-500">
+              Signed in as <span className="font-medium text-gray-800">{user.email}</span>
             </p>
           )}
+          <div className="flex justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 transition"
+            >
+              Sign Out &amp; Switch Account
+            </button>
+          </div>
         </GlassCard>
       </div>
     );

@@ -48,7 +48,7 @@ function AppContent() {
   }
 
   if (!user || isResettingPassword) {
-    return <AuthPage onSuccess={() => setShowAuth(false)} />;
+    return <AuthPage onSuccess={() => setShowAuth(false)} isAdminPortal={adminRoute} />;
   }
 
   // Dedicated standalone Admin Portal at /admin (separate from the main traveler app)

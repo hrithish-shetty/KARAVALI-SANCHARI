@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from 'react';
-import { supabase, isSupabaseConfigured, type UserProfile } from '../lib/supabase';
+import { ADMIN_EMAIL, supabase, isSupabaseConfigured, type UserProfile } from '../lib/supabase';
 import type { User, Session } from '@supabase/supabase-js';
 
 export type OtpProvider = 'email-api' | 'supabase';
@@ -51,11 +51,19 @@ const LOCAL_USERS_KEY = 'karavali_local_users';
 const LOCAL_SESSION_KEY = 'karavali_local_session';
 const LOCAL_PROFILES_KEY = 'karavali_local_profiles';
 
+function isAllowedAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === ADMIN_EMAIL;
+}
+
 function getLocalProfile(user: User): UserProfile {
+  const allowedAdmin = isAllowedAdminEmail(user.email);
   try {
     const stored = JSON.parse(localStorage.getItem(LOCAL_PROFILES_KEY) || '{}') as Record<string, UserProfile>;
     if (stored[user.id]) {
-      return stored[user.id];
+      return {
+        ...stored[user.id],
+        role: allowedAdmin ? 'admin' : 'user',
+      };
     }
   } catch {
     // ignore
@@ -67,7 +75,7 @@ function getLocalProfile(user: User): UserProfile {
     avatar: '👤',
     is_student: false,
     student_verified: false,
-    role: 'user',
+    role: allowedAdmin ? 'admin' : 'user',
     preferred_city: 'Mangalore',
     travel_interests: ['Beaches', 'Culture'],
     created_at: user.created_at || new Date().toISOString(),
@@ -283,6 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next: UserProfile = {
         ...current,
         ...updates,
+        role: isAllowedAdminEmail(user.email) ? 'admin' : 'user',
         updated_at: new Date().toISOString(),
       };
       saveLocalProfile(next);
@@ -460,7 +469,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   };
 
-  const isAdmin = profile?.role === 'admin';
+  const isAdmin = Boolean(
+    user &&
+      isAllowedAdminEmail(user.email) &&
+      (profile?.role === 'admin' || !isSupabaseConfigured)
+  );
 
   return (
     <AuthContext.Provider
