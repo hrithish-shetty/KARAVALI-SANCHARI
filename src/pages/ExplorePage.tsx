@@ -96,7 +96,9 @@ export function ExplorePage() {
             {activeTab} Destinations
           </h2>
           <p className="mt-1 text-sm text-gray-600">
-            Discover places worth visiting, save favorites, and check live crowd levels
+            {activeTab === 'Culture'
+              ? 'Discover cultural traditions, save favorites, and read traveler reviews'
+              : 'Discover places worth visiting, save favorites, and check live crowd levels'}
           </p>
         </div>
 
@@ -110,30 +112,36 @@ export function ExplorePage() {
         </div>
       ) : filteredPlaces.length > 0 ? (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {filteredPlaces.map((place) => (
-            <DestinationCard
-              key={place.id}
-              name={place.name}
-              description={place.description || ''}
-              location={place.location}
-              image={place.image_url || place.online_image_url || '/images/explore-fallback.jpg'}
-              onlineImage={place.online_image_url || undefined}
-              openingHours={place.opening_hours}
-              entryFee={place.entry_fee}
-              crowdLevel={getLatestCrowd(place.id, place.name)}
-              isFavorite={isFavorite('destination', place.id)}
-              onToggleFavorite={() =>
-                toggleFavorite({
-                  target_type: 'destination',
-                  target_id: place.id,
-                  target_name: place.name,
-                  city: place.city,
-                  image_url: place.image_url || place.online_image_url,
-                }).catch(() => {})
-              }
-              onOpenEngagement={(tab) => setSelectedPlace({ place, tab })}
-            />
-          ))}
+          {filteredPlaces.map((place) => {
+            const isCultural = place.category === 'Culture';
+            return (
+              <DestinationCard
+                key={place.id}
+                name={place.name}
+                description={place.description || ''}
+                location={place.location}
+                image={place.image_url || place.online_image_url || '/images/explore-fallback.jpg'}
+                onlineImage={place.online_image_url || undefined}
+                openingHours={place.opening_hours}
+                entryFee={place.entry_fee}
+                showCrowd={!isCultural}
+                crowdLevel={isCultural ? null : getLatestCrowd(place.id, place.name)}
+                isFavorite={isFavorite('destination', place.id)}
+                onToggleFavorite={() =>
+                  toggleFavorite({
+                    target_type: 'destination',
+                    target_id: place.id,
+                    target_name: place.name,
+                    city: place.city,
+                    image_url: place.image_url || place.online_image_url,
+                  }).catch(() => {})
+                }
+                onOpenEngagement={(tab) =>
+                  setSelectedPlace({ place, tab: isCultural ? 'reviews' : tab })
+                }
+              />
+            );
+          })}
         </div>
       ) : (
         <div className="rounded-2xl border border-orange-200 bg-white py-16 text-center shadow-sm">
@@ -148,8 +156,10 @@ export function ExplorePage() {
           targetId={selectedPlace.place.id}
           targetName={selectedPlace.place.name}
           city={selectedPlace.place.city}
-          enableCrowd
-          initialTab={selectedPlace.tab}
+          enableCrowd={selectedPlace.place.category !== 'Culture'}
+          initialTab={
+            selectedPlace.place.category === 'Culture' ? 'reviews' : selectedPlace.tab
+          }
           onClose={() => setSelectedPlace(null)}
         />
       )}

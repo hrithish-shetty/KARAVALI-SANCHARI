@@ -11,6 +11,7 @@ interface DestinationCardProps {
   openingHours?: string | null;
   entryFee?: string | null;
   crowdLevel?: CrowdLevel | null;
+  showCrowd?: boolean;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   onOpenEngagement?: (tab: 'reviews' | 'crowd') => void;
@@ -32,6 +33,7 @@ export function DestinationCard({
   openingHours,
   entryFee,
   crowdLevel,
+  showCrowd = true,
   isFavorite = false,
   onToggleFavorite,
   onOpenEngagement,
@@ -102,7 +104,7 @@ export function DestinationCard({
           </button>
         )}
 
-        {crowdLevel && (
+        {showCrowd && crowdLevel && (
           <div
             className={`absolute bottom-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md ${CROWD_PILL[crowdLevel]}`}
           >
@@ -152,13 +154,15 @@ export function DestinationCard({
 
           {onOpenEngagement && (
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onOpenEngagement('crowd')}
-                className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-orange-700 hover:bg-orange-100 transition"
-              >
-                👥 Crowd
-              </button>
+              {showCrowd && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEngagement('crowd')}
+                  className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-orange-700 hover:bg-orange-100 transition"
+                >
+                  👥 Crowd
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenEngagement('reviews')}
