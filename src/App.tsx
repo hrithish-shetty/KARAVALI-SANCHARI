@@ -16,6 +16,7 @@ import { MapPage } from './pages/MapPage';
 import { AuthPage } from './pages/AuthPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminPage } from './pages/AdminPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
 
 function isAdminPath(pathname: string) {
   const normalized = pathname.replace(/\/+$/, '') || '/';
@@ -47,8 +48,19 @@ function AppContent() {
     );
   }
 
+  if (adminRoute && !user) {
+    return (
+      <AdminLoginPage
+        onBackToSite={() => {
+          window.history.pushState({}, '', '/');
+          setAdminRoute(false);
+        }}
+      />
+    );
+  }
+
   if (!user || isResettingPassword) {
-    return <AuthPage onSuccess={() => setShowAuth(false)} isAdminPortal={adminRoute} />;
+    return <AuthPage onSuccess={() => setShowAuth(false)} />;
   }
 
   // Dedicated standalone Admin Portal at /admin (separate from the main traveler app)

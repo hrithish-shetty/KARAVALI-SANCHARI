@@ -1,20 +1,18 @@
 import { useState } from 'react';
 import { GlassCard } from '../components/UI';
 import { useAuth, type OtpProvider } from '../hooks/useAuth';
-import { ADMIN_EMAIL } from '../lib/supabase';
 
 type AuthMode = 'login' | 'signup' | 'reset';
 type ResetStep = 'email' | 'otp' | 'newPassword';
 
 interface AuthPageProps {
   onSuccess: () => void;
-  isAdminPortal?: boolean;
 }
 
-export function AuthPage({ onSuccess, isAdminPortal = false }: AuthPageProps) {
+export function AuthPage({ onSuccess }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [resetStep, setResetStep] = useState<ResetStep>('email');
-  const [email, setEmail] = useState(isAdminPortal ? ADMIN_EMAIL : '');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -40,12 +38,6 @@ export function AuthPage({ onSuccess, isAdminPortal = false }: AuthPageProps) {
   const handleOAuthLogin = async (provider: 'google' | 'github') => {
     setError(null);
     setMessage(null);
-
-    if (isAdminPortal && email.trim().toLowerCase() !== ADMIN_EMAIL) {
-      setError(`Admin portal access is restricted exclusively to ${ADMIN_EMAIL}.`);
-      return;
-    }
-
     setLoading(true);
     const { error: oauthError } = await signInWithOAuth(provider);
     if (oauthError) {
@@ -77,12 +69,6 @@ export function AuthPage({ onSuccess, isAdminPortal = false }: AuthPageProps) {
   const handleSendOtp = async () => {
     setError(null);
     setMessage(null);
-
-    if (isAdminPortal && email.trim().toLowerCase() !== ADMIN_EMAIL) {
-      setError(`Admin portal access is restricted exclusively to ${ADMIN_EMAIL}.`);
-      return;
-    }
-
     setLoading(true);
     try {
       const res = await sendResetOtp(email);
@@ -105,12 +91,6 @@ export function AuthPage({ onSuccess, isAdminPortal = false }: AuthPageProps) {
     e.preventDefault();
     setError(null);
     setMessage(null);
-
-    if (isAdminPortal && email.trim().toLowerCase() !== ADMIN_EMAIL) {
-      setError(`Admin portal access is restricted exclusively to ${ADMIN_EMAIL}.`);
-      return;
-    }
-
     setLoading(true);
 
     try {
@@ -219,9 +199,7 @@ export function AuthPage({ onSuccess, isAdminPortal = false }: AuthPageProps) {
           </div>
           <span className="text-gray-900 font-black text-3xl tracking-tight">Karavali Sanchari</span>
         </div>
-        <div className="text-orange-600 text-sm font-medium">
-          {isAdminPortal ? 'Admin Portal · Restricted Access' : 'Coastal Karnataka Travel'}
-        </div>
+        <div className="text-orange-600 text-sm font-medium">Coastal Karnataka Travel</div>
       </div>
 
       {/* Auth Card */}
