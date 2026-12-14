@@ -5,12 +5,11 @@ interface NavigationProps {
   activePage: string;
   onNavigate: (page: string) => void;
   user: User | null;
-  isAdmin?: boolean;
   onAuthClick: () => void;
   onSignOut: () => void;
 }
 
-const BASE_NAV_ITEMS = [
+const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: '🏠' },
   { id: 'explore', label: 'Explore', icon: '🧭' },
   { id: 'food', label: 'Food & Life', icon: '🍽️' },
@@ -28,11 +27,8 @@ const BASE_NAV_ITEMS = [
 
 const BOTTOM_NAV = ['home', 'explore', 'ai', 'map', 'safety'];
 
-export function Navigation({ activePage, onNavigate, user, isAdmin = false, onAuthClick, onSignOut }: NavigationProps) {
+export function Navigation({ activePage, onNavigate, user, onAuthClick, onSignOut }: NavigationProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const NAV_ITEMS = isAdmin
-    ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin', icon: '⚙️' }]
-    : BASE_NAV_ITEMS;
 
   return (
     <>

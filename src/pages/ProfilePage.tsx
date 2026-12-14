@@ -2,19 +2,14 @@ import { useState, useEffect } from 'react';
 import { GlassCard, Badge, SectionHeader } from '../components/UI';
 import { useAuth } from '../hooks/useAuth';
 import { useFavorites, useSavedTrips } from '../hooks/useData';
-import { isSupabaseConfigured } from '../lib/supabase';
 import { openGoogleMaps } from '../lib/utils';
 
 const AVATAR_CHOICES = ['👤', '🧭', '🏄', '🌿', '🛕', '🍛', '📷', '🎒'];
 const CITIES = ['Mangalore', 'Udupi', 'Moodbidri', 'Karkala'];
 const INTEREST_OPTIONS = ['Beaches', 'Temples', 'Heritage', 'Seafood', 'Trekking', 'Festivals', 'Surfing', 'Budget Travel'];
 
-interface ProfilePageProps {
-  onNavigate?: (page: string) => void;
-}
-
-export function ProfilePage({ onNavigate }: ProfilePageProps) {
-  const { user, profile, isAdmin, updateProfile, signOut } = useAuth();
+export function ProfilePage() {
+  const { user, profile, updateProfile, signOut } = useAuth();
   const { favorites, toggleFavorite } = useFavorites(user?.id);
   const { trips, deleteTrip } = useSavedTrips();
 
@@ -60,11 +55,6 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
     setSaving(false);
   };
 
-  const handleLocalAdminToggle = async () => {
-    if (isSupabaseConfigured) return;
-    await updateProfile({ role: isAdmin ? 'user' : 'admin' });
-  };
-
   return (
     <div className="space-y-8 px-4 py-6 md:px-8">
       <SectionHeader
@@ -86,9 +76,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
                 <div className="text-xs text-gray-500">{user?.email}</div>
               </div>
             </div>
-            <Badge color={isAdmin ? 'emerald' : 'amber'}>
-              {isAdmin ? 'Admin' : 'Traveler'}
-            </Badge>
+            <Badge color="amber">Traveler</Badge>
           </div>
 
           <form onSubmit={handleSaveProfile} className="space-y-4">
@@ -171,31 +159,6 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
               {saving ? 'Saving...' : 'Save Preferences'}
             </button>
           </form>
-
-          {!isSupabaseConfigured && (
-            <div className="pt-4 border-t border-orange-100 space-y-2">
-              <div className="text-xs text-gray-600">
-                Running in local mode (no `.env` Supabase keys yet).
-              </div>
-              <button
-                type="button"
-                onClick={handleLocalAdminToggle}
-                className="w-full rounded-xl border border-orange-300 bg-orange-50 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 transition"
-              >
-                {isAdmin ? 'Switch to Traveler Mode (Local)' : 'Enable Admin Mode (Local Demo)'}
-              </button>
-            </div>
-          )}
-
-          {isAdmin && onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className="w-full rounded-xl bg-gray-900 py-2.5 text-xs font-semibold text-white hover:bg-gray-800 transition"
-            >
-              Open Admin Dashboard →
-            </button>
-          )}
 
           <button
             type="button"
