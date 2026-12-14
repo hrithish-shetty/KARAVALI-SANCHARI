@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, createContext, useContext, ReactNode 
 import { ADMIN_EMAIL, supabase, isSupabaseConfigured, type UserProfile } from '../lib/supabase';
 import type { User, Session } from '@supabase/supabase-js';
 
-export type OtpProvider = 'email-api' | 'supabase';
+export type OtpProvider = 'email-api' | 'supabase' | 'local-demo';
 
 interface ProfileUpdatePayload {
   display_name?: string;
@@ -26,7 +26,12 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   updateProfile: (updates: ProfileUpdatePayload) => Promise<{ error: Error | null }>;
   refreshProfile: () => Promise<void>;
-  sendResetOtp: (email: string) => Promise<{ error: Error | null; otpToken?: string; provider?: OtpProvider }>;
+  sendResetOtp: (email: string) => Promise<{
+    error: Error | null;
+    otpToken?: string;
+    provider?: OtpProvider;
+    demoOtp?: string;
+  }>;
   verifyResetOtp: (params: {
     email: string;
     otp: string;
@@ -329,6 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadProfile(user);
   };
 
+  const LOCAL_RESET_KEY = 'karavali_local_reset_otp';
+
   const sendResetOtp = async (email: string) => {
     const cleanEmail = email.trim().toLowerCase();
 
@@ -344,13 +351,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: null, otpToken: data.otpToken, provider: 'email-api' as const };
       }
 
-      if (res.status !== 503) {
+      if (res.status !== 503 && res.status !== 404) {
         return { error: new Error(data.error || 'Failed to send OTP email.') };
       }
     } catch {
-      if (!isSupabaseConfigured) {
-        return { error: new Error('Unable to reach OTP email service.') };
-      }
+      // Fall through to Supabase OTP or local demo reset
     }
 
     if (isSupabaseConfigured) {
@@ -364,11 +369,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: null, provider: 'supabase' as const };
     }
 
-    return {
-      error: new Error(
-        'Email OTP service is not configured. Add RESEND_API_KEY (or BREVO_API_KEY) in Vercel Environment Variables to send OTP emails.'
-      ),
-    };
+    // Local/demo mode fallback when neither Supabase nor Resend/Brevo is configured
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    sessionStorage.setItem(
+      LOCAL_RESET_KEY,
+      JSON.stringify({
+        email: cleanEmail,
+        otp,
+        exp: Date.now() + 10 * 60 * 1000,
+      })
+    );
+    return { error: null, provider: 'local-demo' as const, demoOtp: otp };
   };
 
   const verifyResetOtp = async ({
@@ -384,6 +395,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }) => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanOtp = otp.trim();
+
+    if (provider === 'local-demo') {
+      if (isSupabaseConfigured) {
+        return { error: new Error('Demo OTP is disabled when Supabase is configured.') };
+      }
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(LOCAL_RESET_KEY) || 'null') as {
+          email: string;
+          otp: string;
+          exp: number;
+        } | null;
+        if (!stored || stored.email !== cleanEmail || Date.now() > stored.exp) {
+          return { error: new Error('OTP is invalid or has expired. Please request a new one.') };
+        }
+        if (stored.otp !== cleanOtp) {
+          return { error: new Error('Incorrect OTP. Please try again.') };
+        }
+        const verifiedToken = `local-verified-${Date.now()}`;
+        sessionStorage.setItem(
+          LOCAL_RESET_KEY,
+          JSON.stringify({ ...stored, verifiedToken })
+        );
+        return { error: null, verifiedToken };
+      } catch {
+        return { error: new Error('Could not verify OTP.') };
+      }
+    }
 
     if (provider === 'supabase') {
       setResettingPassword(true);
@@ -424,6 +462,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     provider: OtpProvider;
   }) => {
     const cleanEmail = email.trim().toLowerCase();
+
+    if (provider === 'local-demo') {
+      if (isSupabaseConfigured) {
+        return { error: new Error('Demo reset is disabled when Supabase is configured.') };
+      }
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(LOCAL_RESET_KEY) || 'null') as {
+          email: string;
+          verifiedToken?: string;
+          exp: number;
+        } | null;
+        if (
+          !stored ||
+          stored.email !== cleanEmail ||
+          !verifiedToken ||
+          stored.verifiedToken !== verifiedToken ||
+          Date.now() > stored.exp
+        ) {
+          return { error: new Error('Reset session expired. Please request a new OTP.') };
+        }
+        const accounts: LocalAccount[] = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+        const idx = accounts.findIndex((a) => a.email === cleanEmail);
+        if (idx === -1) {
+          accounts.push({
+            email: cleanEmail,
+            password: newPassword,
+            displayName: cleanEmail.split('@')[0],
+          });
+        } else {
+          accounts[idx] = { ...accounts[idx], password: newPassword };
+        }
+        localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(accounts));
+        sessionStorage.removeItem(LOCAL_RESET_KEY);
+        return { error: null };
+      } catch {
+        return { error: new Error('Failed to update local password.') };
+      }
+    }
 
     if (provider === 'supabase') {
       const { error } = await supabase.auth.updateUser({ password: newPassword });

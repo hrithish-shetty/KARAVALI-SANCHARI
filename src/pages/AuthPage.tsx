@@ -79,7 +79,11 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
         setOtpProvider(res.provider || 'email-api');
         setResetStep('otp');
         setOtp('');
-        setMessage(`A 6-digit OTP has been sent to ${email.trim().toLowerCase()}.`);
+        setMessage(
+          res.demoOtp
+            ? `Demo mode (email service not configured yet): use OTP ${res.demoOtp} to reset your local password.`
+            : `A 6-digit OTP has been sent to ${email.trim().toLowerCase()}.`
+        );
       }
     } catch {
       setError('Failed to send OTP. Please try again.');
